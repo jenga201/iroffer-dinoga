@@ -21,11 +21,19 @@ import (
 
 // loadState restores the runtime pack mutations (extras, descriptions, and
 // exclusions) persisted in the state file. It is called once at startup, before
-// the first scan merges them with the disk listing.
+// the first scan merges them with the disk listing. A dropped-in iroffer binary
+// statefile is migrated first (renamed *.bak and rewritten as JSON).
 func (c *Client) loadState() {
 	if c.cfg.StateFile == "" {
 		return
 	}
+	if migrated, err := state.MigrateLegacy(c.cfg.StateFile); err != nil {
+		log.Printf("state import: %v", err)
+		return
+	} else if migrated {
+		log.Printf("state: imported legacy iroffer state from %s.bak", c.cfg.StateFile)
+	}
+
 	f, err := state.Load(c.cfg.StateFile)
 	if err != nil {
 		log.Printf("state load: %v", err)
@@ -33,8 +41,6 @@ func (c *Client) loadState() {
 	}
 
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	for _, rec := range f.Extras {
 		p, perr := packs.FromPath(rec.Path)
 		if perr != nil {
@@ -54,6 +60,12 @@ func (c *Client) loadState() {
 			c.descs = map[string]string{}
 		}
 		c.descs[rec.Path] = rec.Desc
+		if rec.Name != "" {
+			if c.descsByName == nil {
+				c.descsByName = map[string]string{}
+			}
+			c.descsByName[rec.Name] = rec.Desc
+		}
 	}
 	for _, path := range f.Excluded {
 		if c.excluded == nil {
@@ -69,10 +81,22 @@ func (c *Client) loadState() {
 		c.gets = map[string]int64{}
 	}
 	for _, rec := range append(f.Packs, f.Extras...) {
-		if rec.Gets > 0 {
-			c.gets[rec.Path] = rec.Gets
+		if rec.Gets <= 0 {
+			continue
+		}
+		c.gets[rec.Path] = rec.Gets
+		if rec.Name != "" {
+			if c.getsByName == nil {
+				c.getsByName = map[string]int64{}
+			}
+			c.getsByName[rec.Name] = rec.Gets
 		}
 	}
+	c.mu.Unlock()
+
+	c.restoreMu.Lock()
+	c.restoredQueue = append([]state.QueueRecord(nil), f.Queue...)
+	c.restoreMu.Unlock()
 }
 
 // persist snapshots the current pack list (plus extras, descriptions, resume
@@ -100,17 +124,93 @@ func (c *Client) persist() {
 	sort.Strings(excluded)
 	c.mu.RUnlock()
 
+	queue := c.queueSnapshot()
+
 	if err := state.Save(c.cfg.StateFile, &state.File{
 		Packs:     packsSlice,
 		Extras:    extras,
 		Excluded:  excluded,
 		Resume:    resume,
+		Queue:     queue,
 		TotalSent: c.totalSent,
 	}); err != nil {
 		log.Printf("state save: %v", err)
 	}
 
 	c.exportPacklists()
+}
+
+// queueSnapshot returns the queued (not yet started) classic XDCC transfers to
+// persist, in FIFO order: restored-but-not-yet-re-offered entries first, then
+// currently pending entries (keyed by their monotonic submit key).
+func (c *Client) queueSnapshot() []state.QueueRecord {
+	c.restoreMu.Lock()
+	out := append([]state.QueueRecord(nil), c.restoredQueue...)
+	c.restoreMu.Unlock()
+
+	type kv struct {
+		key  string
+		item *queueItem
+	}
+	c.qmu.Lock()
+	items := make([]kv, 0, len(c.pending))
+	for key, item := range c.pending {
+		items = append(items, kv{key: key, item: item})
+	}
+	c.qmu.Unlock()
+	sort.Slice(items, func(i, j int) bool {
+		a, _ := strconv.Atoi(items[i].key)
+		b, _ := strconv.Atoi(items[j].key)
+		return a < b
+	})
+	for _, it := range items {
+		if it.item == nil || it.item.nc == nil {
+			continue
+		}
+		out = append(out, state.QueueRecord{
+			Nick: it.item.nick,
+			Pack: it.item.pack.Path,
+			Net:  it.item.nc.idx,
+		})
+	}
+	return out
+}
+
+// restoreQueued re-offers this network's queued transfers persisted in the
+// statefile. Called once per network registration ("001"). It removes them from
+// restoredQueue as they are re-submitted, so a reconnect does not re-offer.
+func (c *Client) restoreQueued(nc *netConn) {
+	c.restoreMu.Lock()
+	var mine []state.QueueRecord
+	kept := c.restoredQueue[:0]
+	for _, rec := range c.restoredQueue {
+		if rec.Net == nc.idx {
+			mine = append(mine, rec)
+			continue
+		}
+		kept = append(kept, rec)
+	}
+	c.restoredQueue = kept
+	c.restoreMu.Unlock()
+
+	if len(mine) == 0 {
+		return
+	}
+
+	byPath := make(map[string]packs.Pack)
+	for _, p := range c.Packlist() {
+		byPath[p.Path] = p
+	}
+	for _, rec := range mine {
+		p, ok := byPath[rec.Pack]
+		if !ok {
+			log.Printf("queue restore: pack %q no longer listed; dropping queued item for %s", rec.Pack, rec.Nick)
+			continue
+		}
+		if err := c.SendPack(nc, rec.Nick, p); err != nil {
+			log.Printf("queue restore: %s: %v", rec.Nick, err)
+		}
+	}
 }
 
 // backupState rolls the current state file to old_statefile (if configured)
@@ -137,8 +237,14 @@ func (c *Client) mergeLocked(disk []packs.Pack) []packs.Pack {
 		}
 		if d := c.descs[p.Path]; d != "" {
 			p.Desc = d
+		} else if d := c.descsByName[p.Name]; d != "" {
+			p.Desc = d
 		}
-		p.Gets = c.gets[p.Path]
+		if g, ok := c.gets[p.Path]; ok {
+			p.Gets = g
+		} else if g, ok := c.getsByName[p.Name]; ok {
+			p.Gets = g
+		}
 		byPath[p.Path] = p
 	}
 	for path, p := range c.extras {

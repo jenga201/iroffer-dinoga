@@ -104,6 +104,12 @@ func Write(w io.Writer, c Config) error {
 	if c.NeedLevel > 0 {
 		fmt.Fprintf(&b, "need_level %d\n", c.NeedLevel)
 	}
+	b.WriteString(boolLine("restrictprivlist", c.RestrictPrivList))
+	b.WriteString(boolLine("restrictprivlistmain", c.RestrictPrivListMain))
+	b.WriteString(boolLine("restrictprivlistfull", c.RestrictPrivListFull))
+	if c.RestrictPrivListMsg != "" {
+		fmt.Fprintf(&b, "restrictprivlistmsg %s\n", c.RestrictPrivListMsg)
+	}
 	b.WriteString(boolLine("announce_size", c.AnnounceSize))
 	b.WriteString(boolLine("announce_date", c.AnnounceDate))
 	if c.StatusInterval > 0 {
@@ -257,6 +263,10 @@ const configHeader = `# dinoga config (generated)
 # restrictsend yes        only channel members may xdcc send/batch
 # need_voice yes          + also require voice or higher (needs restrictsend)
 # need_level <n>          + require level 1=voice 2=halfop 3=op (needs restrictsend)
+# restrictprivlist yes    deny all private "xdcc list"
+# restrictprivlistmain yes  deny bare "xdcc list" (allow "xdcc list all")
+# restrictprivlistfull yes  deny "xdcc list all" (allow bare "xdcc list")
+# restrictprivlistmsg <m>   custom denial message for the above
 
 # --- DCC / SXDCC ---
 # usenatip <ip>           public IP advertised for DCC/SXDCC

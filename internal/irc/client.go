@@ -31,6 +31,7 @@ import (
 	"github.com/jenga201/dinoga/internal/queue"
 	"github.com/jenga201/dinoga/internal/ratelimit"
 	"github.com/jenga201/dinoga/internal/sdcc"
+	"github.com/jenga201/dinoga/internal/state"
 	"github.com/jenga201/dinoga/internal/sxdcc"
 	throttle "github.com/jenga201/dinoga/internal/transfer"
 	"github.com/jenga201/dinoga/internal/vpn"
@@ -80,6 +81,17 @@ type Client struct {
 	resume    map[string]int64      // per-pack resume offsets (path -> bytes)
 	gets      map[string]int64      // per-pack transfer count (path -> times)
 	totalSent int64                 // aggregate bytes transferred
+
+	// Name-keyed desc/get fallbacks, populated from the state snapshot so a
+	// legacy import (or a moved file) still attaches metadata when the path no
+	// longer matches. Path keys win over name keys in mergeLocked.
+	descsByName map[string]string
+	getsByName  map[string]int64
+
+	// restoreMu guards restoredQueue; restoredQueue holds queued classic XDCC
+	// transfers to re-offer once their network reaches the "001" registration.
+	restoreMu     sync.Mutex
+	restoredQueue []state.QueueRecord
 
 	// crcBad locks packs whose CRC32 fails the auto_crc_check filename
 	// verification ("badcrc"). Locked packs stay listed but cannot be sent.
@@ -179,8 +191,8 @@ func (c *Client) Run(ctx context.Context) error {
 		go c.rescanLoop(ctx, time.Duration(c.cfg.AutoAdd)*time.Second)
 	}
 
-	for _, net := range c.cfg.Networks {
-		nc := &netConn{c: c, net: net, modes: newChannelModes()}
+	for i, net := range c.cfg.Networks {
+		nc := &netConn{c: c, net: net, idx: i, modes: newChannelModes()}
 		c.addNet(nc)
 		go nc.run(ctx)
 	}
@@ -236,6 +248,7 @@ func (c *Client) logStats() {
 type netConn struct {
 	c        *Client
 	net      config.Network
+	idx      int        // index into cfg.Networks (for queue restore)
 	mu       sync.Mutex // guards conn
 	conn     net.Conn
 	failures int           // consecutive disconnects (reset on successful registration; run goroutine only)
@@ -365,6 +378,7 @@ func (nc *netConn) handle(line string) {
 		nc.failures = 0
 		log.Printf("network %s: registered as %s", nc.net.Server, nc.net.Nick)
 		nc.join()
+		nc.c.restoreQueued(nc)
 	case "CAP":
 		if strings.Contains(args, "sasl") && strings.Contains(args, "ACK") {
 			nc.writef("AUTHENTICATE PLAIN")
@@ -458,7 +472,19 @@ func (nc *netConn) handlePrivmsg(sender, args string) {
 		return
 	}
 	switch xdccVerb(message) {
-	case "list", "info":
+	case "list":
+		if !nc.canList(from) {
+			nc.Notice(from, "** You are not allowed to list from this bot **")
+			return
+		}
+		_, full := xdccListKind(message)
+		if nc.c.cfg.RestrictPrivList ||
+			(full && nc.c.cfg.RestrictPrivListFull) ||
+			(!full && nc.c.cfg.RestrictPrivListMain) {
+			nc.noticeRestrictPrivList(from)
+			return
+		}
+	case "info":
 		if !nc.canList(from) {
 			nc.Notice(from, "** You are not allowed to list from this bot **")
 			return
@@ -470,6 +496,26 @@ func (nc *netConn) handlePrivmsg(sender, args string) {
 		}
 	}
 	xdcc.Handle(nc, from, message)
+}
+
+// xdccListKind reports whether message is an "xdcc list" command and, if so,
+// whether it has the trailing "all" argument (e.g. "xdcc list all").
+func xdccListKind(message string) (list, full bool) {
+	f := strings.Fields(strings.TrimSpace(message))
+	if len(f) < 2 || !strings.EqualFold(f[0], "xdcc") || !strings.EqualFold(f[1], "list") {
+		return false, false
+	}
+	return true, len(f) >= 3 && strings.EqualFold(f[2], "all")
+}
+
+// noticeRestrictPrivList sends the restrictpriv* denial, using
+// restrictprivlistmsg when configured and the upstream default otherwise.
+func (nc *netConn) noticeRestrictPrivList(from string) {
+	msg := nc.c.cfg.RestrictPrivListMsg
+	if msg == "" {
+		msg = "Wait for the public list in the channel."
+	}
+	nc.Notice(from, "** XDCC LIST Denied. "+msg)
 }
 
 // canList reports whether a user may xdcc list/info under restrictlist.

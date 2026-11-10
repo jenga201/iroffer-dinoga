@@ -290,6 +290,22 @@ func ApplyEnvOverrides(c *Config, environ []string) []string {
 		c.NeedLevel = atoiOr(v, c.NeedLevel)
 		apply("need_level", v)
 	}
+	if v, ok := get(env, "restrictprivlist"); ok && v != "" {
+		c.RestrictPrivList = yesNo(v, c.RestrictPrivList)
+		apply("restrictprivlist", v)
+	}
+	if v, ok := get(env, "restrictprivlistmain"); ok && v != "" {
+		c.RestrictPrivListMain = yesNo(v, c.RestrictPrivListMain)
+		apply("restrictprivlistmain", v)
+	}
+	if v, ok := get(env, "restrictprivlistfull"); ok && v != "" {
+		c.RestrictPrivListFull = yesNo(v, c.RestrictPrivListFull)
+		apply("restrictprivlistfull", v)
+	}
+	if v, ok := get(env, "restrictprivlistmsg"); ok && v != "" {
+		c.RestrictPrivListMsg = strings.TrimSpace(v)
+		apply("restrictprivlistmsg", v)
+	}
 	if v, ok := get(env, "announce_size"); ok && v != "" {
 		c.AnnounceSize = yesNo(v, c.AnnounceSize)
 		apply("announce_size", v)

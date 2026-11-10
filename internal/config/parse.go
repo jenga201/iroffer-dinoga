@@ -216,6 +216,14 @@ func applyFile(c *Config, path string) error {
 			c.NeedVoice = yesNo(value, c.NeedVoice)
 		case "need_level":
 			c.NeedLevel = atoiOr(value, c.NeedLevel)
+		case "restrictprivlist":
+			c.RestrictPrivList = yesNo(value, c.RestrictPrivList)
+		case "restrictprivlistmain":
+			c.RestrictPrivListMain = yesNo(value, c.RestrictPrivListMain)
+		case "restrictprivlistfull":
+			c.RestrictPrivListFull = yesNo(value, c.RestrictPrivListFull)
+		case "restrictprivlistmsg":
+			c.RestrictPrivListMsg = value
 		case "announce_size":
 			c.AnnounceSize = yesNo(value, c.AnnounceSize)
 		case "announce_date":

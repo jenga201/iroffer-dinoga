@@ -86,7 +86,7 @@ iroffer-dinoga/
 │   ├── sdcc/                   # SDCC admin chat server
 │   ├── queue/                  # slots/queues/idle queue
 │   ├── transfer/               # bandwidth throttle
-│   ├── state/                  # JSON statefile (packs, descs, extras, resume)
+│   ├── state/                  # JSON statefile (packs, descs, extras, resume, queue) + iroffer binary import
 │   ├── admin/                  # admin command registry
 │   ├── web/                    # HTTP packlist interface
 │   ├── acl/                    # hostmask allow/deny
@@ -220,7 +220,8 @@ iroffer-dinoga/
 
 - [x] Save/load packlist (JSON `statefile` via `internal/state`)
 - [x] resume-point persistence (per-pack offsets) + `old_statefile` rolling backup
-- [ ] queue re-offer across restart (pending queued transfers are not re-sent)
+- [x] queue re-offer across restart (queued classic XDCC transfers are persisted and re-offered once their network re-registers)
+- [x] iroffer binary statefile import (magic `IRFR`): drop-in `*.state` is migrated to JSON, renamed `.bak`, importing per-pack name-keyed `desc`/`gets` + aggregate `total_sent`
 
 ### 11. HTTP web interface — KEEP* (native templates)
 
@@ -243,7 +244,7 @@ iroffer-dinoga/
 - [x] flood protection + auto-ignore (`flood_protection_rate` / `autoignore_time`) via `internal/ratelimit`
 - [x] `need_level` / `need_voice` (channel-mode gating via `internal/irc` NAMES/MODE tracking)
 - [x] `restrictlist` / `restrictsend` (channel-membership gating)
-- [ ] `restrictpriv*` (restrictprivlist/restrictprivlistmsg/restrictprivlistmain/full)
+- [x] `restrictpriv*` (restrictprivlist/restrictprivlistmsg/restrictprivlistmain/full)
 
 ### 14. Announcements — KEEP
 

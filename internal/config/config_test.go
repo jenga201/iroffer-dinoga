@@ -627,3 +627,66 @@ autocrc_exclude *.xdelta
 		t.Fatalf("written config missing crc directives:\n%s", out)
 	}
 }
+
+func TestLoadRestrictPriv(t *testing.T) {
+	path := writeConfig(t, `
+restrictprivlist yes
+restrictprivlistmain yes
+restrictprivlistfull yes
+restrictprivlistmsg Ask in #frog
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.RestrictPrivList || !c.RestrictPrivListMain || !c.RestrictPrivListFull {
+		t.Fatalf("restrictpriv flags = %+v", c)
+	}
+	if c.RestrictPrivListMsg != "Ask in #frog" {
+		t.Fatalf("msg = %q", c.RestrictPrivListMsg)
+	}
+}
+
+func TestEnvRestrictPriv(t *testing.T) {
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ApplyEnvOverrides(&c, []string{
+		"IROFFER_RESTRICTPRIVLIST=yes",
+		"IROFFER_RESTRICTPRIVLISTMAIN=yes",
+		"IROFFER_RESTRICTPRIVLISTFULL=yes",
+		"IROFFER_RESTRICTPRIVLISTMSG=Ask in #frog",
+	})
+	if !c.RestrictPrivList || !c.RestrictPrivListMain || !c.RestrictPrivListFull || c.RestrictPrivListMsg != "Ask in #frog" {
+		t.Fatalf("restrictpriv env = %+v", c)
+	}
+}
+
+func TestWriteRestrictPrivRoundtrip(t *testing.T) {
+	path := writeConfig(t, `
+restrictprivlist yes
+restrictprivlistmain yes
+restrictprivlistfull no
+restrictprivlistmsg Ask in #frog
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	out := sb.String()
+	for _, want := range []string{
+		"restrictprivlist yes",
+		"restrictprivlistmain yes",
+		"restrictprivlistfull no",
+		"restrictprivlistmsg Ask in #frog",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("written config missing %q:\n%s", want, out)
+		}
+	}
+}

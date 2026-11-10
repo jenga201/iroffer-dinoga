@@ -150,6 +150,13 @@ type Config struct {
 	NeedVoice    bool // need_voice: require +v or higher to download
 	NeedLevel    int  // need_level: 0=none, 1=voice, 2=halfop, 3=op
 
+	// Private list gating (restrictpriv*). `xdcc list` (bare) and
+	// `xdcc list all` are distinguished only for these flags.
+	RestrictPrivList     bool   // restrictprivlist: deny all private `xdcc list`
+	RestrictPrivListMain bool   // restrictprivlistmain: deny bare `xdcc list`
+	RestrictPrivListFull bool   // restrictprivlistfull: deny `xdcc list all`
+	RestrictPrivListMsg  string // restrictprivlistmsg: custom denial message
+
 	// Announcement formatting.
 	AnnounceSize bool // announce_size: include size in autoaddann announce
 	AnnounceDate bool // announce_date: include date in autoaddann announce

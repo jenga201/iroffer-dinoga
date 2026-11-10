@@ -19,12 +19,22 @@ type PackRecord struct {
 	Gets   int64  `json:"gets,omitempty"` // times this pack has been transferred
 }
 
+// QueueRecord is one queued (not yet started) classic XDCC transfer, persisted
+// so it can be re-offered after a restart.
+type QueueRecord struct {
+	Nick string `json:"nick"`           // requester nick
+	Pack string `json:"pack"`           // pack path (resolved to a pack by path on restore)
+	Net  int    `json:"net"`            // network index (index into config.Networks)
+	Idle bool   `json:"idle,omitempty"` // idle queue (currently unused by the IRC layer)
+}
+
 // File is the persisted state payload.
 type File struct {
 	Packs     []PackRecord     `json:"packs"`
 	Extras    []PackRecord     `json:"extras,omitempty"`
 	Excluded  []string         `json:"excluded,omitempty"`
 	Resume    map[string]int64 `json:"resume,omitempty"`
+	Queue     []QueueRecord    `json:"queue,omitempty"`      // queued classic XDCC transfers
 	TotalSent int64            `json:"total_sent,omitempty"` // cumulative bytes transferred
 }
 
