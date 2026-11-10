@@ -11,7 +11,7 @@ The module (`module github.com/jenga201/dinoga`, `go 1.25`) is **stdlib-only**:
 | Package | What it provides | Status |
 |---|---|---|
 | `internal/config` | `iroffer.config` parser (tolerant, multiple `network {…}` blocks, full-line `#` comments), `IROFFER_*` env overlay (env wins), legacy→`dinoga.config` migration, template writer | done + tests |
-| `internal/packs` | O(number-of-files) `Scan(dir, opts…)`, no eager hashing, lazy memoized `MD5()`/`CRC32()`, `WithRecurse`/`WithMatch`/`WithExclude`/`WithMinSize`/`WithNaturalSort`/`WithDedup`/`WithHashes`, natural-sort `Less` | done + tests + benchmark |
+| `internal/packs` | O(number-of-files) `Scan(dir, opts…)`, no eager hashing, lazy memoized `MD5()`/`CRC32()`, `WithRecurse`/`WithMatch`/`WithExclude`/`WithMinSize`/`WithNaturalSort`/`WithDedup`/`WithHashes`, natural-sort `Less`, `VerifyCRC32`/`CRC32Hex` (filename-embedded CRC convention) | done + tests + benchmark |
 | `internal/queue` | Slot/queue manager: FIFO main + idle queues, per-user concurrent/queued caps, `Submit`/`Wait`/`TryWait`/`Cancel` | done + tests |
 | `internal/transfer` | Token-bucket bandwidth throttle (`ThrottledReader`/`Writer`) | done + tests |
 | `internal/xdcc` | `LIST`/`SEND`/`INFO`/`BATCH`/`REMOVE` routing; descriptions in `LIST`/`INFO`; MD5/CRC32 with `nomd5sum`/`nocrc32` toggles | done + tests |
@@ -26,7 +26,7 @@ The module (`module github.com/jenga201/dinoga`, `go 1.25`) is **stdlib-only**:
 | `internal/token` | single-use tokens | done + tests |
 | `internal/logging` | file logging, rotation, message/notice transcripts, `logstats` | done + tests |
 | `internal/vpn` | hotio forwarded-port + public-IP discovery; live re-advertise + identity rotate | done + tests |
-| `internal/irc` | multi-network client (one `netConn` per `network{}`), auto-reconnect, SASL, XDCC/SXDCC/SDCC routing, DCC active/passive/resume, uploads (ACL + min-space), announce (`announce_size`/`date`, `-noannounce`), channel-mode gating (`restrict*`/`need_*`), pack management, ACL/flood | done + tests |
+| `internal/irc` | multi-network client (one `netConn` per `network{}`), auto-reconnect, SASL, XDCC/SXDCC/SDCC routing, DCC active/passive/resume, uploads (ACL + min-space), announce (`announce_size`/`date`, `-noannounce`), channel-mode gating (`restrict*`/`need_*`), pack management, background `auto_crc_check` CRC verification, ACL/flood | done + tests |
 | `internal/geoip`, `internal/fish` | placeholders (MaxMind mmdb / Blowfish) — DEFERred (external deps) | stub |
 
 Commands: `cmd/dinoga` (entrypoint; `--print-config`, `--hash-password`, `--tui`),
@@ -73,6 +73,7 @@ identity when the public IP changes).
 ## Out of scope / next steps
 
 - GeoIP (MaxMind mmdb) and FISH (Blowfish) — DEFERred (external deps).
-- Remaining parity: `auto_crc_check`/sidecar (`*.md5`/`*.crc32`/SFV) reading,
+- Remaining parity: `*.md5`/`*.crc32`/SFV **sidecar reading** (DROPped — no
+  release-group concept; filename-embedded CRC32 is the supported convention),
   `announce_separator`, `restrictpriv*`, `lowbdwth`/`punishslowusers`/`requeue_sends`,
   queue re-offer across restart, IPv6/`local_vhost`/raw commands, CI `go test` job.

@@ -74,12 +74,19 @@ type Client struct {
 	packlist  []packs.Pack
 	firstScan bool
 
-	extras   map[string]packs.Pack // runtime-added packs (addpack), keyed by path
-	descs    map[string]string     // pack descriptions (chdesc), keyed by path
-	excluded map[string]bool       // paths removed from the list (removepack)
-	resume   map[string]int64      // per-pack resume offsets (path -> bytes)
-	gets     map[string]int64      // per-pack transfer count (path -> times)
-	totalSent int64                // aggregate bytes transferred
+	extras    map[string]packs.Pack // runtime-added packs (addpack), keyed by path
+	descs     map[string]string     // pack descriptions (chdesc), keyed by path
+	excluded  map[string]bool       // paths removed from the list (removepack)
+	resume    map[string]int64      // per-pack resume offsets (path -> bytes)
+	gets      map[string]int64      // per-pack transfer count (path -> times)
+	totalSent int64                 // aggregate bytes transferred
+
+	// crcBad locks packs whose CRC32 fails the auto_crc_check filename
+	// verification ("badcrc"). Locked packs stay listed but cannot be sent.
+	crcBad map[string]bool
+	// crcVerifyCh carries a scan snapshot to the background CRC verifier
+	// (nil when auto_crc_check/verbose_crc32 are both off).
+	crcVerifyCh chan []packs.Pack
 
 	bwMu sync.Mutex // guards bw
 	bw   []bwSample // bandwidth sampler (time, cumulative bytes)
@@ -152,6 +159,11 @@ func New(cfg config.Config, logger *logging.Logger) *Client {
 // blocking until ctx is cancelled.
 func (c *Client) Run(ctx context.Context) error {
 	c.startWorkers()
+
+	if c.cfg.AutoCRCCheck || c.cfg.VerboseCRC32 {
+		c.crcVerifyCh = make(chan []packs.Pack, 1)
+		go c.crcVerifier(ctx)
+	}
 
 	if err := c.startSXDCC(); err != nil {
 		log.Printf("sxdcc: %v", err)
@@ -777,6 +789,7 @@ func (c *Client) scan() error {
 		c.announceNew(prev, merged)
 	}
 	c.persist()
+	c.queueCRCVerify()
 	return nil
 }
 
@@ -863,6 +876,9 @@ func (c *Client) CancelQueued(target string) bool {
 
 // SendPack enqueues a pack for delivery on the given network.
 func (c *Client) SendPack(nc *netConn, target string, p packs.Pack) error {
+	if c.isCRCBad(p.Path) {
+		return fmt.Errorf("pack is locked (bad CRC32)")
+	}
 	key := strconv.FormatInt(atomic.AddInt64(&c.nextKey, 1), 10)
 	c.qmu.Lock()
 	c.pending[key] = &queueItem{nick: target, pack: p, nc: nc}
@@ -1515,7 +1531,11 @@ func (c *Client) PackByNumber(n int) (packs.Pack, bool) {
 	if n < 1 || n > len(pl) {
 		return packs.Pack{}, false
 	}
-	return pl[n-1], true
+	p := pl[n-1]
+	if c.isCRCBad(p.Path) {
+		return packs.Pack{}, false
+	}
+	return p, true
 }
 
 func (c *Client) OpenFile(path string) (io.ReadCloser, error) {

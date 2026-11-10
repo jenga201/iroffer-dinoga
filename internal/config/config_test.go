@@ -567,3 +567,63 @@ func TestEnvAnnounceFlood(t *testing.T) {
 		t.Fatalf("announce/flood env = %+v", c)
 	}
 }
+
+func TestLoadCRCVerificationDirectives(t *testing.T) {
+	path := writeConfig(t, `
+auto_crc_check yes
+verbose_crc32 yes
+autocrc_exclude *.torrent *.xdelta
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.AutoCRCCheck || !c.VerboseCRC32 {
+		t.Fatalf("crc flags = check %v verbose %v", c.AutoCRCCheck, c.VerboseCRC32)
+	}
+	if len(c.AutoCRCExclude) != 2 || c.AutoCRCExclude[0] != "*.torrent" || c.AutoCRCExclude[1] != "*.xdelta" {
+		t.Fatalf("AutoCRCExclude = %v", c.AutoCRCExclude)
+	}
+}
+
+func TestEnvCRCVerificationOverrides(t *testing.T) {
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ApplyEnvOverrides(&c, []string{
+		"IROFFER_AUTO_CRC_CHECK=yes",
+		"IROFFER_VERBOSE_CRC32=yes",
+		"IROFFER_AUTOCRC_EXCLUDE=*.torrent;;*.xdelta",
+	})
+	if !c.AutoCRCCheck || !c.VerboseCRC32 {
+		t.Fatalf("crc env flags = %+v", c)
+	}
+	if len(c.AutoCRCExclude) != 2 || c.AutoCRCExclude[1] != "*.xdelta" {
+		t.Fatalf("AutoCRCExclude env = %v", c.AutoCRCExclude)
+	}
+}
+
+func TestWriteCRCVerificationRoundtrip(t *testing.T) {
+	path := writeConfig(t, `
+auto_crc_check yes
+verbose_crc32 yes
+autocrc_exclude *.torrent
+autocrc_exclude *.xdelta
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	out := sb.String()
+	if !strings.Contains(out, "auto_crc_check yes") ||
+		!strings.Contains(out, "verbose_crc32 yes") ||
+		!strings.Contains(out, "autocrc_exclude *.torrent") ||
+		!strings.Contains(out, "autocrc_exclude *.xdelta") {
+		t.Fatalf("written config missing crc directives:\n%s", out)
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -307,6 +308,45 @@ func fileHashes(path string) (string, uint32, error) {
 		return "", 0, err
 	}
 	return fmt.Sprintf("%x", md5h.Sum(nil)), crc32h.Sum32(), nil
+}
+
+// CRC32Hex renders n as the 8-char uppercase hex used by the filename CRC
+// convention and iroffer's "CRC32 verified" output.
+func CRC32Hex(n uint32) string { return fmt.Sprintf("%08X", n) }
+
+// VerifyCRC32 returns the iroffer auto_crc_check verdict for a filename given
+// its computed CRC32: "ok" when the filename embeds the matching CRC32, "bad"
+// when it embeds a different 8-hex run, or "none" when there is no 8-hex run.
+func VerifyCRC32(filename string, crc uint32) string {
+	base := filepath.Base(filename)
+	if i := strings.LastIndexByte(base, '.'); i >= 0 {
+		base = base[:i]
+	}
+	base = strings.ToUpper(base)
+	if strings.Contains(base, CRC32Hex(crc)) {
+		return "ok"
+	}
+	if has8HexRun(base) {
+		return "bad"
+	}
+	return "none"
+}
+
+// has8HexRun reports whether s contains 8+ consecutive hex digits.
+func has8HexRun(s string) bool {
+	run := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') {
+			run++
+			if run >= 8 {
+				return true
+			}
+		} else {
+			run = 0
+		}
+	}
+	return false
 }
 
 // DisplayName returns the pack's user-facing name: the description when set

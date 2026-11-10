@@ -75,6 +75,11 @@ func Write(w io.Writer, c Config) error {
 	b.WriteString(boolLine("nat_sort", c.NaturalSort))
 	b.WriteString(boolLine("nocrc32", c.NoCRC32))
 	b.WriteString(boolLine("nomd5sum", c.NoMD5Sum))
+	b.WriteString(boolLine("auto_crc_check", c.AutoCRCCheck))
+	b.WriteString(boolLine("verbose_crc32", c.VerboseCRC32))
+	for _, d := range c.AutoCRCExclude {
+		fmt.Fprintf(&b, "autocrc_exclude %s\n", d)
+	}
 	if c.XDCCListFile != "" {
 		fmt.Fprintf(&b, "xdcclistfile %s\n", c.XDCCListFile)
 	}
@@ -235,6 +240,9 @@ const configHeader = `# dinoga config (generated)
 # nat_sort yes            natural (strnatcmp-style) listing order
 # nocrc32 yes             suppress CRC32 in "xdcc info"
 # nomd5sum yes            suppress MD5 in "xdcc info"
+# auto_crc_check yes      verify CRC32 against the filename (8-hex) after scan
+# verbose_crc32 yes       log the CRC32 verdict for every file, not just bad ones
+# autocrc_exclude <glob>  skip auto_crc_check for matching files (repeatable)
 # xdcclistfile <path>     write a plain-text pack list after each scan
 # xdccxmlfile <path>      write an XML pack list after each scan
 

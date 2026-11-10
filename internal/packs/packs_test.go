@@ -187,6 +187,61 @@ func TestModTimeSet(t *testing.T) {
 	}
 }
 
+func TestCRC32HexAndVerify(t *testing.T) {
+	data := []byte("hello world")
+	crc := crc32.ChecksumIEEE(data)
+	hex := CRC32Hex(crc)
+	if len(hex) != 8 {
+		t.Fatalf("CRC32Hex = %q, want 8 chars", hex)
+	}
+	if got := fmt.Sprintf("%08X", crc); got != hex {
+		t.Fatalf("CRC32Hex = %q, want %q", hex, got)
+	}
+
+	// "ok": filename embeds the matching CRC32 (extension ignored, any case).
+	if got := VerifyCRC32("Show ["+hex+"].mkv", crc); got != "ok" {
+		t.Fatalf("matching filename = %q, want ok", got)
+	}
+	// Extension stripped before matching.
+	if got := VerifyCRC32("Show."+hex+".mkv", crc); got != "ok" {
+		t.Fatalf("uppercase-crc filename = %q, want ok", got)
+	}
+
+	// "bad": a different 8-hex run is present.
+	if got := VerifyCRC32("Show [ABCDEF12].mkv", crc); got != "bad" {
+		t.Fatalf("mismatched filename = %q, want bad", got)
+	}
+
+	// "none": no 8-hex run at all.
+	if got := VerifyCRC32("Show.mkv", crc); got != "none" {
+		t.Fatalf("plain filename = %q, want none", got)
+	}
+	// A 7-hex run is not enough.
+	if got := VerifyCRC32("Show [ABCDEF1].mkv", crc); got != "none" {
+		t.Fatalf("7-hex filename = %q, want none", got)
+	}
+}
+
+func TestVerifyCRC32AgainstRealFile(t *testing.T) {
+	dir := t.TempDir()
+	data := []byte("hello world")
+	crc := crc32.ChecksumIEEE(data)
+
+	name := "Show [" + fmt.Sprintf("%08X", crc) + "].mkv"
+	writeFile(t, dir, name, data)
+
+	pl, err := Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pl) != 1 {
+		t.Fatalf("len = %d", len(pl))
+	}
+	if got := VerifyCRC32(pl[0].Name, pl[0].CRC32()); got != "ok" {
+		t.Fatalf("VerifyCRC32 = %q, want ok", got)
+	}
+}
+
 func names(pl []Pack) []string {
 	out := make([]string, len(pl))
 	for i := range pl {

@@ -182,8 +182,8 @@ iroffer-dinoga/
 - [x] CRC32 (IEEE)
 - [x] MD5
 - [x] `nomd5sum` / `nocrc32` toggles (suppress MD5/CRC32 in `xdcc info`)
-- [ ] Wire `auto_crc_check` / `verbose_crc32` toggles
-- [ ] `.crc32` / `.md5` sidecar reading
+- [x] Wire `auto_crc_check` / `verbose_crc32` / `autocrc_exclude` (background CRC32 pass against the filename's 8-hex run; bad matches lock the pack)
+- [x] `.crc32` / `.md5` sidecar reading — DROPped (no release-group model; covered by the filename-embedded-CRC32 convention instead)
 
 ### 6. Queue / slot / bandwidth — KEEP
 
@@ -202,7 +202,7 @@ iroffer-dinoga/
 - [x] `addpack` / `removepack` / `chdesc` (with #12; descriptions persisted and shown in `xdcc info`)
 - [x] `noduplicatefiles` / `no_duplicate_filenames`
 - [x] `adddir_exclude` / `adddir_match` / `adddir_min_size`
-- [ ] MD5/SFV sidecars + groups
+- [x] MD5/SFV sidecars + groups — DROPped (dinoga has no release-group concept; MD5/CRC32 are lazy per-pack checksums)
 
 ### 8. Uploads — KEEP
 

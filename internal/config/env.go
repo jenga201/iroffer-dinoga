@@ -236,6 +236,18 @@ func ApplyEnvOverrides(c *Config, environ []string) []string {
 		c.NoMD5Sum = yesNo(v, c.NoMD5Sum)
 		apply("nomd5sum", v)
 	}
+	if v, ok := get(env, "auto_crc_check"); ok && v != "" {
+		c.AutoCRCCheck = yesNo(v, c.AutoCRCCheck)
+		apply("auto_crc_check", v)
+	}
+	if v, ok := get(env, "verbose_crc32"); ok && v != "" {
+		c.VerboseCRC32 = yesNo(v, c.VerboseCRC32)
+		apply("verbose_crc32", v)
+	}
+	if v, ok := get(env, "autocrc_exclude"); ok {
+		c.AutoCRCExclude = splitMulti(v)
+		apply("autocrc_exclude", v)
+	}
 	if v, ok := get(env, "xdcclistfile"); ok && v != "" {
 		c.XDCCListFile = strings.TrimSpace(v)
 		apply("xdcclistfile", v)

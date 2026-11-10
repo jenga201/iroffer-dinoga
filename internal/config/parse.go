@@ -188,6 +188,12 @@ func applyFile(c *Config, path string) error {
 			c.NoCRC32 = yesNo(value, c.NoCRC32)
 		case "nomd5sum":
 			c.NoMD5Sum = yesNo(value, c.NoMD5Sum)
+		case "auto_crc_check":
+			c.AutoCRCCheck = yesNo(value, c.AutoCRCCheck)
+		case "verbose_crc32":
+			c.VerboseCRC32 = yesNo(value, c.VerboseCRC32)
+		case "autocrc_exclude":
+			c.AutoCRCExclude = append(c.AutoCRCExclude, fields(value)...)
 		case "xdcclistfile":
 			c.XDCCListFile = value
 		case "xdccxmlfile":

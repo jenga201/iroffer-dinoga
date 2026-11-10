@@ -119,6 +119,15 @@ type Config struct {
 	NoCRC32 bool
 	// NoMD5Sum suppresses MD5 advertisement in "xdcc info" (nomd5sum).
 	NoMD5Sum bool
+	// AutoCRCCheck verifies each pack's CRC32 against the CRC32 embedded in its
+	// filename (8-hex convention) after scanning, locking mismatches as "badcrc"
+	// (auto_crc_check).
+	AutoCRCCheck bool
+	// VerboseCRC32 logs the CRC32 verdict for every file (not just the bad ones).
+	VerboseCRC32 bool
+	// AutoCRCExclude skips auto_crc_check for files matching these globs
+	// (autocrc_exclude).
+	AutoCRCExclude []string
 	// XDCCListFile is an optional plain-text pack list written after each scan
 	// (xdcclistfile). Empty = disabled.
 	XDCCListFile string
