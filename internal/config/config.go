@@ -128,12 +128,9 @@ type Config struct {
 	// AutoCRCExclude skips auto_crc_check for files matching these globs
 	// (autocrc_exclude).
 	AutoCRCExclude []string
-	// XDCCListFile is an optional plain-text pack list written after each scan
-	// (xdcclistfile). Empty = disabled.
+	// XDCCListFile is the plain-text pack list filename (xdcclistfile), always
+	// generated under the fixed /config directory. Empty uses "<nick>.txt".
 	XDCCListFile string
-	// XDCCXMLFile is an optional XML pack list written after each scan
-	// (xdccxmlfile). Empty = disabled.
-	XDCCXMLFile string
 
 	// TCP socket tuning.
 	TCPNoDelay    bool  // tcp_nodelay: set TCP_NODELAY on transfer/chat sockets
@@ -150,12 +147,10 @@ type Config struct {
 	NeedVoice    bool // need_voice: require +v or higher to download
 	NeedLevel    int  // need_level: 0=none, 1=voice, 2=halfop, 3=op
 
-	// Private list gating (restrictpriv*). `xdcc list` (bare) and
-	// `xdcc list all` are distinguished only for these flags.
-	RestrictPrivList     bool   // restrictprivlist: deny all private `xdcc list`
-	RestrictPrivListMain bool   // restrictprivlistmain: deny bare `xdcc list`
-	RestrictPrivListFull bool   // restrictprivlistfull: deny `xdcc list all`
-	RestrictPrivListMsg  string // restrictprivlistmsg: custom denial message
+	// Private list gating. restrictprivlist denies the private packlist URL and
+	// restrictprivlistmsg is its denial message.
+	RestrictPrivList    bool   // restrictprivlist: deny the private packlist URL
+	RestrictPrivListMsg string // restrictprivlistmsg: custom denial message
 
 	// Announcement formatting.
 	AnnounceSize bool // announce_size: include size in autoaddann announce

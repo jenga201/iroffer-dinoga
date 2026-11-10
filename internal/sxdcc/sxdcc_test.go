@@ -170,6 +170,7 @@ func TestParseRendezvousAndTrigger(t *testing.T) {
 
 type stubHost struct {
 	packs []packs.Pack
+	url   string
 }
 
 func (h *stubHost) Packlist() []packs.Pack {
@@ -184,8 +185,8 @@ func (h *stubHost) PackByNumber(n int) (packs.Pack, bool) {
 func (h *stubHost) OpenFile(p string) (io.ReadCloser, error) { return os.Open(p) }
 func (h *stubHost) Logf(format string, args ...any)          {}
 func (h *stubHost) RecordSent(path string, bytes int64)      {}
-func (h *stubHost) ListHeader() string                       { return "1 transfers open" }
-func (h *stubHost) ListFooter() string                       { return "Total Offered: 0B  Total Transferred: 0B" }
+func (h *stubHost) PacklistFile() (packs.Pack, bool)         { return packs.Pack{}, false }
+func (h *stubHost) PacklistURL() string                      { return h.url }
 
 func TestControlAndDataRoundtrip(t *testing.T) {
 	dir := t.TempDir()
@@ -199,6 +200,7 @@ func TestControlAndDataRoundtrip(t *testing.T) {
 			{Number: 1, Name: "pack1.bin", Path: file, Size: int64(len(content))},
 			{Number: 2, Name: "pack2.bin", Path: file, Size: int64(len(content))},
 		},
+		url: "http://127.0.0.1/packlist.txt",
 	}
 	s, err := New(host, Config{
 		CertFile:  filepath.Join(dir, "cert.pem"),
@@ -262,28 +264,10 @@ func TestControlAndDataRoundtrip(t *testing.T) {
 
 	expectLine("AUTH "+token, "OK ")
 
-	// LIST.
-	if _, err := fmt.Fprintf(conn, "LIST\r\n"); err != nil {
-		t.Fatal(err)
-	}
-	var listLines []string
-	for {
-		l, err := br.ReadString('\n')
-		if err != nil {
-			t.Fatalf("reading list: %v", err)
-		}
-		l = strings.TrimRight(l, "\r\n")
-		if l == "OK" {
-			break
-		}
-		listLines = append(listLines, l)
-	}
-	if len(listLines) != 4 ||
-		!strings.HasPrefix(listLines[0], "1 transfer") ||
-		!strings.HasPrefix(listLines[1], "#1 ") ||
-		!strings.HasPrefix(listLines[2], "#2 ") ||
-		!strings.HasPrefix(listLines[3], "Total Offered:") {
-		t.Fatalf("list lines = %v", listLines)
+	// LIST answers with the packlist URL.
+	listLine := expectLine("LIST", "OK ")
+	if !strings.Contains(listLine, "/packlist.txt") {
+		t.Fatalf("LIST reply = %q, want packlist URL", listLine)
 	}
 
 	// SEND drives an active data transfer.

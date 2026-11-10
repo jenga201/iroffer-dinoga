@@ -196,8 +196,6 @@ func applyFile(c *Config, path string) error {
 			c.AutoCRCExclude = append(c.AutoCRCExclude, fields(value)...)
 		case "xdcclistfile":
 			c.XDCCListFile = value
-		case "xdccxmlfile":
-			c.XDCCXMLFile = value
 		case "tcp_nodelay":
 			c.TCPNoDelay = yesNo(value, c.TCPNoDelay)
 		case "tcp_buffer_size":
@@ -218,10 +216,6 @@ func applyFile(c *Config, path string) error {
 			c.NeedLevel = atoiOr(value, c.NeedLevel)
 		case "restrictprivlist":
 			c.RestrictPrivList = yesNo(value, c.RestrictPrivList)
-		case "restrictprivlistmain":
-			c.RestrictPrivListMain = yesNo(value, c.RestrictPrivListMain)
-		case "restrictprivlistfull":
-			c.RestrictPrivListFull = yesNo(value, c.RestrictPrivListFull)
 		case "restrictprivlistmsg":
 			c.RestrictPrivListMsg = value
 		case "announce_size":

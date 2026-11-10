@@ -23,13 +23,11 @@ type Client interface {
 	// PacklistURL returns the public HTTP URL of the packlist ("" when not
 	// available), advertised in the "xdcc list" reply.
 	PacklistURL() string
+	// SendPacklist immediately sends the packlist file to target (no queue).
+	SendPacklist(target string) error
 	// Checksums reports whether "xdcc info" should advertise MD5 and CRC32.
 	// The bot computes them lazily; nomd5sum/nocrc32 disable each.
 	Checksums() (md5 bool, crc32 bool)
-	// ListHeader returns the classic list header lines (the iroffer "** ... **"
-	// framing). ListFooter returns the totals footer line.
-	ListHeader() []string
-	ListFooter() string
 }
 
 // Handle routes one private message to the bot (e.g. "xdcc list", "xdcc send #1").
@@ -51,18 +49,29 @@ func Handle(c Client, target, message string) {
 }
 
 func sendList(c Client, target string) {
-	pl := c.Packlist()
-	for _, h := range c.ListHeader() {
-		c.Notice(target, h)
+	if url := c.PacklistURL(); url != "" {
+		c.Notice(target, "** Packlist: "+url+" **")
+		return
 	}
-	for _, p := range pl {
-		c.Notice(target, fmt.Sprintf("#%d %dx [%s] %s", p.Number, p.Gets, packs.SizeString(p.Size), p.DisplayName()))
+	// No advertised URL: fall back to sending the packlist file directly.
+	if err := c.SendPacklist(target); err != nil {
+		c.Notice(target, fmt.Sprintf("** Send failed: %v **", err))
 	}
-	c.Notice(target, c.ListFooter())
 }
 
 func send(c Client, target, message string) {
-	fields := strings.Fields(message) // ["xdcc", "send", "#1"]
+	fields := strings.Fields(message) // ["xdcc", "send", "#1" / "list" / "-1"]
+	if len(fields) >= 3 {
+		arg := strings.TrimPrefix(fields[2], "#")
+		if strings.EqualFold(arg, "list") || arg == "-1" {
+			c.Notice(target, "** Sending you the packlist **")
+			if err := c.SendPacklist(target); err != nil {
+				c.Notice(target, fmt.Sprintf("** Send failed: %v **", err))
+			}
+			return
+		}
+	}
+
 	num := 0
 	if len(fields) >= 3 {
 		num, _ = strconv.Atoi(strings.TrimPrefix(fields[2], "#"))

@@ -252,10 +252,6 @@ func ApplyEnvOverrides(c *Config, environ []string) []string {
 		c.XDCCListFile = strings.TrimSpace(v)
 		apply("xdcclistfile", v)
 	}
-	if v, ok := get(env, "xdccxmlfile"); ok && v != "" {
-		c.XDCCXMLFile = strings.TrimSpace(v)
-		apply("xdccxmlfile", v)
-	}
 	if v, ok := get(env, "tcp_nodelay"); ok && v != "" {
 		c.TCPNoDelay = yesNo(v, c.TCPNoDelay)
 		apply("tcp_nodelay", v)
@@ -293,14 +289,6 @@ func ApplyEnvOverrides(c *Config, environ []string) []string {
 	if v, ok := get(env, "restrictprivlist"); ok && v != "" {
 		c.RestrictPrivList = yesNo(v, c.RestrictPrivList)
 		apply("restrictprivlist", v)
-	}
-	if v, ok := get(env, "restrictprivlistmain"); ok && v != "" {
-		c.RestrictPrivListMain = yesNo(v, c.RestrictPrivListMain)
-		apply("restrictprivlistmain", v)
-	}
-	if v, ok := get(env, "restrictprivlistfull"); ok && v != "" {
-		c.RestrictPrivListFull = yesNo(v, c.RestrictPrivListFull)
-		apply("restrictprivlistfull", v)
 	}
 	if v, ok := get(env, "restrictprivlistmsg"); ok && v != "" {
 		c.RestrictPrivListMsg = strings.TrimSpace(v)

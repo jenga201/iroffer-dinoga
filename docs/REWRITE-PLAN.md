@@ -35,7 +35,7 @@ directives, DROP = remove, DEFER = decide later.
 | # | Feature | What it does | Modules / directives | Decision |
 |---|---|---|---|---|
 | 1 | Multi-network IRC client | connect to many networks, SSL, IPv4/IPv6, reconnect, raw commands, bnc/proxy | `dinoex_irc.c`; `network`, `server`, `channel`, `connectionmethod`, `server_*_raw`, `local_vhost`, `reconnect_delay` | KEEP |
-| 2 | XDCC pack serving | XDCC LIST/SEND/INFO/BATCH/REMOVE, pack list + descriptions | `iroffer_*`; `xdcclistfile`, `xdccxmlfile`, `xdcclist_by_privmsg` | KEEP (DROP `xdcclist_grouponly`) |
+| 2 | XDCC pack serving | XDCC LIST (URL) / SEND/INFO/BATCH/REMOVE, packlist file + descriptions | `iroffer_*`; `xdcclistfile` (DROP `xdccxmlfile`, `xdcclist_by_privmsg`, `xdcclist_grouponly`) | KEEP |
 | 3 | DCC transfer engine | DCC SEND + RESUME, active + passive/reverse DCC, TCP tuning | `dinoex_transfer.c`, `iroffer_transfer.c`; `passive_dcc`, `tcprangestart/limit`, `tcp_buffer_size` | KEEP |
 | 4 | DCC chat | in-client admin/status over DCC CHAT | `iroffer_dccchat.c`; `status_time_dcc_chat` | KEEP* |
 | 5 | File hashing | CRC32 + MD5 for resume/verification | `crc32.c`, `plumb_md5.c`; `auto_crc_check`, `nocrc32`, `nomd5sum`, `verbose_crc32` | KEEP |
@@ -154,13 +154,13 @@ iroffer-dinoga/
 
 ### 2. XDCC pack serving — KEEP (partial)
 
-- [x] `XDCC LIST`
-- [x] `XDCC SEND #N` (active / passive / resume)
+- [x] `XDCC SEND #N` (active / passive / resume) + `XDCC SEND LIST` / `#-1` (send the packlist file, immediate)
 - [x] `XDCC INFO #N`
 - [x] `XDCC BATCH`
 - [x] `XDCC REMOVE` / `CANCEL`
-- [x] pack descriptions (no release-group grouping; `xdcclist_grouponly` is DROP) — shown inline in `LIST` and `INFO`
-- [x] `xdcclistfile` / `xdccxmlfile` export (plain-text + XML, written after each scan/persist)
+- [x] `XDCC LIST` answers with the packlist **URL** (or falls back to sending the file); the per-pack one-NOTICE listing is REMOVED
+- [x] pack descriptions (no release-group grouping; `xdcclist_grouponly` is DROP) — shown inline in `INFO`
+- [x] `xdcclistfile` always generated under `/config`; default `<nick>.txt` (filesystem-unsafe chars stripped). `xdccxmlfile` REMOVED.
 - [x] `xdcc_enable` toggle — `no` disables classic XDCC/DCC for single-port/VPN (SXDCC-only) deployments
 - [x] list header (`N of M slots open`) + totals footer (`Total Offered/Transferred`)
 
@@ -246,7 +246,7 @@ iroffer-dinoga/
 - [x] flood protection + auto-ignore (`flood_protection_rate` / `autoignore_time`) via `internal/ratelimit`
 - [x] `need_level` / `need_voice` (channel-mode gating via `internal/irc` NAMES/MODE tracking)
 - [x] `restrictlist` / `restrictsend` (channel-membership gating)
-- [x] `restrictpriv*` (restrictprivlist/restrictprivlistmsg/restrictprivlistmain/full)
+- [x] `restrictprivlist` / `restrictprivlistmsg` (deny the private packlist URL); `restrictprivlistmain`/`restrictprivlistfull` REMOVED with the per-pack list
 
 ### 14. Announcements — KEEP
 

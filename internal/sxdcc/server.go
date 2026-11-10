@@ -30,10 +30,11 @@ type Host interface {
 	// RecordSent adds a completed transfer's byte count to the aggregate and
 	// per-pack statistics (persisted by the host).
 	RecordSent(path string, bytes int64)
-	// ListHeader returns the "N transfers open" header for the LIST reply.
-	ListHeader() string
-	// ListFooter returns the totals footer for the LIST reply.
-	ListFooter() string
+	// PacklistFile returns a freshly-generated synthetic pack for the packlist
+	// file (used by "SEND list" / "SEND -1").
+	PacklistFile() (packs.Pack, bool)
+	// PacklistURL returns the public HTTP URL of the packlist ("" when none).
+	PacklistURL() string
 }
 
 // SlotGate is an optional queue/slot controller, satisfied by *queue.Manager.
@@ -77,8 +78,8 @@ type transfer struct {
 	mu          sync.Mutex
 	release     func() // queue slot release, set once granted (nil while queued)
 	releaseOnce sync.Once
-	claimed     bool      // data connection arrived
-	conn        net.Conn  // data connection (set once data arrives; closed on cancel)
+	claimed     bool     // data connection arrived
+	conn        net.Conn // data connection (set once data arrives; closed on cancel)
 }
 
 // markCanceled closes the cancel channel exactly once.
@@ -531,12 +532,11 @@ func (ses *session) handle(line string) bool {
 
 	switch verb {
 	case "LIST":
-		ses.write("%s", ses.s.host.ListHeader())
-		for _, p := range ses.s.host.Packlist() {
-			ses.write("#%d [%s] %s", p.Number, humanSize(p.Size), p.Name)
+		if url := ses.s.host.PacklistURL(); url != "" {
+			ses.write("OK %s", url)
+		} else {
+			ses.write("ERR 400 use SEND list")
 		}
-		ses.write("%s", ses.s.host.ListFooter())
-		ses.write("OK")
 	case "SEND":
 		ses.handleSend(f)
 	case "ACCEPT":
@@ -572,7 +572,28 @@ func (ses *session) handleSend(f []string) {
 		ses.write("ERR 400 usage: SEND <pack>")
 		return
 	}
-	n, err := strconv.Atoi(strings.TrimPrefix(f[1], "#"))
+	arg := strings.TrimPrefix(f[1], "#")
+	if strings.EqualFold(arg, "list") || arg == "-1" {
+		p, ok := ses.s.host.PacklistFile()
+		if !ok {
+			ses.write("ERR 404 packlist unavailable")
+			return
+		}
+		datatoken, err := ses.s.dataTokens.Mint()
+		if err != nil {
+			ses.write("ERR 500 token mint failed")
+			return
+		}
+		ses.s.dataTokens.Add(datatoken)
+		tr := &transfer{pack: p, passive: ses.s.cfg.Passive, ses: ses, cancel: make(chan struct{})}
+		ses.s.tmu.Lock()
+		ses.s.transfers[datatoken] = tr
+		ses.s.tmu.Unlock()
+		go ses.s.fulfill(tr, datatoken, true) // immediate: bypass the slot queue
+		return
+	}
+
+	n, err := strconv.Atoi(arg)
 	if err != nil || n < 1 {
 		ses.write("ERR 400 bad pack number")
 		return
@@ -598,14 +619,14 @@ func (ses *session) handleSend(f []string) {
 	ses.s.transfers[datatoken] = tr
 	ses.s.tmu.Unlock()
 
-	go ses.s.fulfill(tr, datatoken)
+	go ses.s.fulfill(tr, datatoken, false)
 }
 
-// fulfill waits for a transfer slot (when gated), then offers the pack to the
-// client. If the transfer is cancelled while queued, it releases the slot and
-// does not offer.
-func (s *Server) fulfill(tr *transfer, datatoken string) {
-	if s.cfg.Slot != nil {
+// fulfill waits for a transfer slot (when gated and not immediate), then offers
+// the pack to the client. If the transfer is cancelled while queued, it
+// releases the slot and does not offer.
+func (s *Server) fulfill(tr *transfer, datatoken string, immediate bool) {
+	if !immediate && s.cfg.Slot != nil {
 		pos, err := s.cfg.Slot.Submit(tr.ses.remote, datatoken, false)
 		if err != nil {
 			tr.ses.write("ERR 503 queue full")

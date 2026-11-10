@@ -11,12 +11,14 @@ import (
 
 // stubClient records Notices and SendPack calls for assertions.
 type stubClient struct {
-	notices   []string
-	sentPacks []string
-	packlist  []packs.Pack
-	cancelled bool
-	md5OK     bool
-	crc32OK   bool
+	notices      []string
+	sentPacks    []string
+	sentPacklist bool
+	packlist     []packs.Pack
+	url          string
+	cancelled    bool
+	md5OK        bool
+	crc32OK      bool
 }
 
 func (s *stubClient) Notice(target, msg string)  { s.notices = append(s.notices, msg) }
@@ -25,12 +27,14 @@ func (s *stubClient) SendPack(target string, p packs.Pack) error {
 	s.sentPacks = append(s.sentPacks, p.Name)
 	return nil
 }
+func (s *stubClient) SendPacklist(target string) error {
+	s.sentPacklist = true
+	return nil
+}
 func (s *stubClient) Packlist() []packs.Pack          { return s.packlist }
 func (s *stubClient) CancelQueued(target string) bool { return s.cancelled }
-func (s *stubClient) PacklistURL() string             { return "" }
+func (s *stubClient) PacklistURL() string             { return s.url }
 func (s *stubClient) Checksums() (bool, bool)         { return s.md5OK, s.crc32OK }
-func (s *stubClient) ListHeader() []string            { return []string{"** 0 packs ** 3 of 3 slots open"} }
-func (s *stubClient) ListFooter() string              { return "Total Offered: 0B  Total Transferred: 0B" }
 
 func threePacks() []packs.Pack {
 	return []packs.Pack{
@@ -118,14 +122,35 @@ func TestInfoDescription(t *testing.T) {
 	}
 }
 
-func TestListDescription(t *testing.T) {
-	pl := threePacks()
-	pl[1].Desc = "second pack"
-	c := &stubClient{packlist: pl}
+func TestListURL(t *testing.T) {
+	c := &stubClient{packlist: threePacks(), url: "http://1.2.3.4:30000/packlist.txt"}
 	Handle(c, "u", "xdcc list")
-	joined := strings.Join(c.notices, "\n")
-	if !strings.Contains(joined, "#2 0x [<1k] second pack") {
-		t.Fatalf("list notices = %v", c.notices)
+	if len(c.notices) != 1 || !strings.Contains(c.notices[0], "http://1.2.3.4:30000/packlist.txt") {
+		t.Fatalf("notices = %v", c.notices)
+	}
+	if c.sentPacklist {
+		t.Fatal("URL available should not fall back to sending the file")
+	}
+}
+
+func TestListFallbackToSend(t *testing.T) {
+	c := &stubClient{packlist: threePacks(), url: ""}
+	Handle(c, "u", "xdcc list")
+	if !c.sentPacklist {
+		t.Fatal("no URL should fall back to sending the packlist")
+	}
+}
+
+func TestSendListAndDashOne(t *testing.T) {
+	for _, cmd := range []string{"xdcc send list", "xdcc send -1", "xdcc send #-1"} {
+		c := &stubClient{packlist: threePacks()}
+		Handle(c, "u", cmd)
+		if !c.sentPacklist {
+			t.Fatalf("%q should send the packlist", cmd)
+		}
+		if len(c.sentPacks) != 0 {
+			t.Fatalf("%q should not send a numbered pack: %v", cmd, c.sentPacks)
+		}
 	}
 }
 

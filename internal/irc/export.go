@@ -1,9 +1,9 @@
-// Pack list export: the optional plain-text (xdcclistfile) and XML
-// (xdccxmlfile) exports of the current listing, written after every persist.
+// Pack list export: the always-generated plain-text packlist file (written to
+// the fixed /config directory as "<xdcclistfile|nick>.txt"), and the helpers
+// used both by "xdcc send list" and the HTTP /packlist.txt endpoint.
 package irc
 
 import (
-	"encoding/xml"
 	"fmt"
 	"log"
 	"os"
@@ -13,66 +13,64 @@ import (
 	"github.com/jenga201/dinoga/internal/packs"
 )
 
-// exportPacklists writes the configured xdcclistfile / xdccxmlfile (if any)
-// from the current pack list. It is best-effort: failures are logged, not fatal.
-func (c *Client) exportPacklists() {
-	if c.cfg.XDCCListFile == "" && c.cfg.XDCCXMLFile == "" {
-		return
+// packlistDir is the fixed directory the packlist file is written to.
+var packlistDir = "/config"
+
+// sanitizeFilename replaces filesystem-unsafe characters with "_".
+func sanitizeFilename(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r == '/' || r == '\\' || r == ':' || r == 0:
+			b.WriteByte('_')
+		case r < 0x20 || r == 0x7f:
+			b.WriteByte('_')
+		default:
+			b.WriteRune(r)
+		}
 	}
+	return b.String()
+}
+
+// packlistPath resolves the packlist filename to its full path under dir.
+func packlistPath(dir, filename, nick string) string {
+	if filename == "" {
+		filename = sanitizeFilename(nick) + ".txt"
+	} else {
+		filename = sanitizeFilename(filepath.Base(filename))
+	}
+	return filepath.Join(dir, filename)
+}
+
+// packlistPath returns this bot's packlist full path.
+func (c *Client) packlistPath() string {
+	return packlistPath(packlistDir, c.cfg.XDCCListFile, c.cfg.Nick)
+}
+
+// exportPacklist writes the current pack list (in the same legacy text format
+// the HTTP /packlist.txt endpoint serves) to the packlist file. Best-effort:
+// failures are logged, not fatal.
+func (c *Client) exportPacklist() {
 	pl := c.Packlist()
-	if c.cfg.XDCCListFile != "" {
-		if err := writePackListText(c.cfg.XDCCListFile, pl); err != nil {
-			log.Printf("xdcclistfile: %v", err)
-		}
-	}
-	if c.cfg.XDCCXMLFile != "" {
-		if err := writePackListXML(c.cfg.XDCCXMLFile, pl); err != nil {
-			log.Printf("xdccxmlfile: %v", err)
-		}
+	if err := writePackListText(c.packlistPath(), c.XDCCListHeader(), c.StatsFooter(), pl); err != nil {
+		log.Printf("xdcclistfile: %v", err)
 	}
 }
 
-// writePackListText writes one pack per line as "#<num> <size> <name>", with
-// the description (when set) on a following indented line.
-func writePackListText(path string, pl []packs.Pack) error {
+// writePackListText renders the legacy iroffer packlist text: header lines,
+// one "#N <gets>x [<size>] <name>" line per pack, then the totals footer.
+func writePackListText(path string, header []string, footer string, pl []packs.Pack) error {
 	var sb strings.Builder
+	for _, h := range header {
+		sb.WriteString(h)
+		sb.WriteByte('\n')
+	}
 	for _, p := range pl {
-		fmt.Fprintf(&sb, "#%d %d %s\n", p.Number, p.Size, p.Name)
-		if p.Desc != "" {
-			fmt.Fprintf(&sb, "%s\n", p.Desc)
-		}
+		fmt.Fprintf(&sb, "#%d %dx [%s] %s\n", p.Number, p.Gets, packs.SizeString(p.Size), p.DisplayName())
 	}
+	sb.WriteString(footer)
+	sb.WriteByte('\n')
 	return writeFileAtomic(path, []byte(sb.String()))
-}
-
-// xmlPacklist mirrors the pack list as a small XML document.
-type xmlPacklist struct {
-	XMLName xml.Name  `xml:"packlist"`
-	Packs   []xmlPack `xml:"pack"`
-}
-
-type xmlPack struct {
-	Number int    `xml:"number,attr"`
-	Size   int64  `xml:"size,attr"`
-	Name   string `xml:"name"`
-	Desc   string `xml:"desc,omitempty"`
-}
-
-func writePackListXML(path string, pl []packs.Pack) error {
-	doc := xmlPacklist{Packs: make([]xmlPack, len(pl))}
-	for i, p := range pl {
-		doc.Packs[i] = xmlPack{Number: p.Number, Size: p.Size, Name: p.Name, Desc: p.Desc}
-	}
-	// MarshalIndent bytes are in source order; the listing is already numbered.
-	b, err := xml.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	out := make([]byte, 0, len(xml.Header)+len(b)+1)
-	out = append(out, xml.Header...)
-	out = append(out, b...)
-	out = append(out, '\n')
-	return writeFileAtomic(path, out)
 }
 
 // writeFileAtomic writes data to path via a temp file + rename, creating parent

@@ -399,8 +399,7 @@ func TestLoadPackListingDirectives(t *testing.T) {
 nat_sort yes
 nocrc32 yes
 nomd5sum yes
-xdcclistfile /var/lib/dinoga/packlist.txt
-xdccxmlfile /var/lib/dinoga/packlist.xml
+xdcclistfile mybot.txt
 `)
 	c, err := Load(path)
 	if err != nil {
@@ -409,8 +408,8 @@ xdccxmlfile /var/lib/dinoga/packlist.xml
 	if !c.NaturalSort || !c.NoCRC32 || !c.NoMD5Sum {
 		t.Fatalf("listing flags = nat %v crc32 %v md5 %v", c.NaturalSort, c.NoCRC32, c.NoMD5Sum)
 	}
-	if c.XDCCListFile != "/var/lib/dinoga/packlist.txt" || c.XDCCXMLFile != "/var/lib/dinoga/packlist.xml" {
-		t.Fatalf("export files = %q / %q", c.XDCCListFile, c.XDCCXMLFile)
+	if c.XDCCListFile != "mybot.txt" {
+		t.Fatalf("xdcclistfile = %q", c.XDCCListFile)
 	}
 }
 
@@ -631,16 +630,14 @@ autocrc_exclude *.xdelta
 func TestLoadRestrictPriv(t *testing.T) {
 	path := writeConfig(t, `
 restrictprivlist yes
-restrictprivlistmain yes
-restrictprivlistfull yes
 restrictprivlistmsg Ask in #frog
 `)
 	c, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.RestrictPrivList || !c.RestrictPrivListMain || !c.RestrictPrivListFull {
-		t.Fatalf("restrictpriv flags = %+v", c)
+	if !c.RestrictPrivList {
+		t.Fatalf("restrictpriv flag = %+v", c)
 	}
 	if c.RestrictPrivListMsg != "Ask in #frog" {
 		t.Fatalf("msg = %q", c.RestrictPrivListMsg)
@@ -654,11 +651,9 @@ func TestEnvRestrictPriv(t *testing.T) {
 	}
 	ApplyEnvOverrides(&c, []string{
 		"IROFFER_RESTRICTPRIVLIST=yes",
-		"IROFFER_RESTRICTPRIVLISTMAIN=yes",
-		"IROFFER_RESTRICTPRIVLISTFULL=yes",
 		"IROFFER_RESTRICTPRIVLISTMSG=Ask in #frog",
 	})
-	if !c.RestrictPrivList || !c.RestrictPrivListMain || !c.RestrictPrivListFull || c.RestrictPrivListMsg != "Ask in #frog" {
+	if !c.RestrictPrivList || c.RestrictPrivListMsg != "Ask in #frog" {
 		t.Fatalf("restrictpriv env = %+v", c)
 	}
 }
@@ -666,8 +661,6 @@ func TestEnvRestrictPriv(t *testing.T) {
 func TestWriteRestrictPrivRoundtrip(t *testing.T) {
 	path := writeConfig(t, `
 restrictprivlist yes
-restrictprivlistmain yes
-restrictprivlistfull no
 restrictprivlistmsg Ask in #frog
 `)
 	c, err := Load(path)
@@ -681,8 +674,6 @@ restrictprivlistmsg Ask in #frog
 	out := sb.String()
 	for _, want := range []string{
 		"restrictprivlist yes",
-		"restrictprivlistmain yes",
-		"restrictprivlistfull no",
 		"restrictprivlistmsg Ask in #frog",
 	} {
 		if !strings.Contains(out, want) {

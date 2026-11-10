@@ -83,9 +83,6 @@ func Write(w io.Writer, c Config) error {
 	if c.XDCCListFile != "" {
 		fmt.Fprintf(&b, "xdcclistfile %s\n", c.XDCCListFile)
 	}
-	if c.XDCCXMLFile != "" {
-		fmt.Fprintf(&b, "xdccxmlfile %s\n", c.XDCCXMLFile)
-	}
 	if c.TCPNoDelay {
 		b.WriteString(boolLine("tcp_nodelay", c.TCPNoDelay))
 	}
@@ -105,8 +102,6 @@ func Write(w io.Writer, c Config) error {
 		fmt.Fprintf(&b, "need_level %d\n", c.NeedLevel)
 	}
 	b.WriteString(boolLine("restrictprivlist", c.RestrictPrivList))
-	b.WriteString(boolLine("restrictprivlistmain", c.RestrictPrivListMain))
-	b.WriteString(boolLine("restrictprivlistfull", c.RestrictPrivListFull))
 	if c.RestrictPrivListMsg != "" {
 		fmt.Fprintf(&b, "restrictprivlistmsg %s\n", c.RestrictPrivListMsg)
 	}
@@ -250,8 +245,8 @@ const configHeader = `# dinoga config (generated)
 # auto_crc_check yes      verify CRC32 against the filename (8-hex) after scan
 # verbose_crc32 yes       log the CRC32 verdict for every file, not just bad ones
 # autocrc_exclude <glob>  skip auto_crc_check for matching files (repeatable)
-# xdcclistfile <path>     write a plain-text pack list after each scan
-# xdccxmlfile <path>      write an XML pack list after each scan
+# xdcclistfile <name>     packlist filename (default "<nick>.txt"), always
+#                         written under /config
 
 # --- access control (hostmasks nick!user@host) ---
 # xdcc_allow <mask>       allow-list (empty = allow all except deny)
@@ -264,9 +259,7 @@ const configHeader = `# dinoga config (generated)
 # restrictsend yes        only channel members may xdcc send/batch
 # need_voice yes          + also require voice or higher (needs restrictsend)
 # need_level <n>          + require level 1=voice 2=halfop 3=op (needs restrictsend)
-# restrictprivlist yes    deny all private "xdcc list"
-# restrictprivlistmain yes  deny bare "xdcc list" (allow "xdcc list all")
-# restrictprivlistfull yes  deny "xdcc list all" (allow bare "xdcc list")
+# restrictprivlist yes    deny the private packlist URL
 # restrictprivlistmsg <m>   custom denial message for the above
 
 # --- DCC / SXDCC ---

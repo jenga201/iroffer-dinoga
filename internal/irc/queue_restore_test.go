@@ -8,27 +8,6 @@ import (
 	"github.com/jenga201/dinoga/internal/state"
 )
 
-func TestXDCCListKind(t *testing.T) {
-	cases := []struct {
-		in       string
-		listFull [2]bool
-	}{
-		{"xdcc list", [2]bool{true, false}},
-		{"XDCC LIST", [2]bool{true, false}},
-		{"xdcc list all", [2]bool{true, true}},
-		{"xdcc list ALL", [2]bool{true, true}},
-		{"xdcc send #1", [2]bool{false, false}},
-		{"xdcc info", [2]bool{false, false}},
-		{"", [2]bool{false, false}},
-	}
-	for _, c := range cases {
-		list, full := xdccListKind(c.in)
-		if list != c.listFull[0] || full != c.listFull[1] {
-			t.Errorf("xdccListKind(%q) = (%v,%v), want (%v,%v)", c.in, list, full, c.listFull[0], c.listFull[1])
-		}
-	}
-}
-
 func TestRestoreQueued(t *testing.T) {
 	c := New(config.Config{FileDir: t.TempDir()}, nil)
 	p := packs.Pack{Number: 1, Name: "a.bin", Path: "/data/a.bin"}

@@ -490,10 +490,7 @@ func (nc *netConn) handlePrivmsg(sender, args string) {
 			nc.Notice(from, "** You are not allowed to list from this bot **")
 			return
 		}
-		_, full := xdccListKind(message)
-		if nc.c.cfg.RestrictPrivList ||
-			(full && nc.c.cfg.RestrictPrivListFull) ||
-			(!full && nc.c.cfg.RestrictPrivListMain) {
+		if nc.c.cfg.RestrictPrivList {
 			nc.noticeRestrictPrivList(from)
 			return
 		}
@@ -511,17 +508,7 @@ func (nc *netConn) handlePrivmsg(sender, args string) {
 	xdcc.Handle(nc, from, message)
 }
 
-// xdccListKind reports whether message is an "xdcc list" command and, if so,
-// whether it has the trailing "all" argument (e.g. "xdcc list all").
-func xdccListKind(message string) (list, full bool) {
-	f := strings.Fields(strings.TrimSpace(message))
-	if len(f) < 2 || !strings.EqualFold(f[0], "xdcc") || !strings.EqualFold(f[1], "list") {
-		return false, false
-	}
-	return true, len(f) >= 3 && strings.EqualFold(f[2], "all")
-}
-
-// noticeRestrictPrivList sends the restrictpriv* denial, using
+// noticeRestrictPrivList sends the restrictprivlist denial, using
 // restrictprivlistmsg when configured and the upstream default otherwise.
 func (nc *netConn) noticeRestrictPrivList(from string) {
 	msg := nc.c.cfg.RestrictPrivListMsg
@@ -750,17 +737,19 @@ func (nc *netConn) handleSXDCC(from, message string) {
 		return
 	}
 
-	// "sxdcc list" answers with the HTTP packlist URL instead of a TLS
-	// rendezvous: only a URL crosses IRC (no filenames), so plain IRC clients
-	// can open the packlist in a browser and SXDCC.md REQ-10 still holds. The
-	// actual file data stays on TLS via "sxdcc send".
-	if verb, _, ok := sxdcc.ParseTrigger(message); ok && verb == "list" {
+	verb, args, ok := sxdcc.ParseTrigger(message)
+	if !ok {
+		return
+	}
+
+	// "sxdcc list" answers with the HTTP packlist URL when one is known; with no
+	// URL it falls back to sending the packlist file (same as "sxdcc send list").
+	if verb == "list" {
 		if url := nc.c.PacklistURL(); url != "" {
 			nc.Notice(from, "** Packlist: "+url+" **")
-		} else {
-			nc.Notice(from, "** No packlist URL available yet **")
+			return
 		}
-		return
+		verb, args = "send", "list"
 	}
 
 	line, token, err := s.Rendezvous()
@@ -771,7 +760,7 @@ func (nc *netConn) handleSXDCC(from, message string) {
 	// Remember the trigger verb (e.g. "send 1") so the bot auto-executes it once
 	// the client authenticates, instead of making the client repeat it
 	// (SXDCC.md §9.4). A bare "sxdcc" carries no command to run.
-	if verb, args, ok := sxdcc.ParseTrigger(message); ok && verb != "sxdcc" {
+	if verb != "" && verb != "sxdcc" {
 		verb = strings.ToUpper(verb)
 		if args != "" {
 			s.SetPendingCommand(token, verb+" "+args)
@@ -818,6 +807,10 @@ func (nc *netConn) SendPack(target string, p packs.Pack) error {
 	return nc.c.SendPack(nc, target, p)
 }
 
+func (nc *netConn) SendPacklist(target string) error {
+	return nc.c.sendPacklistImmediate(nc, target)
+}
+
 func (nc *netConn) CancelQueued(target string) bool {
 	return nc.c.CancelQueued(target)
 }
@@ -825,9 +818,6 @@ func (nc *netConn) CancelQueued(target string) bool {
 func (nc *netConn) Checksums() (bool, bool) {
 	return !nc.c.cfg.NoMD5Sum, !nc.c.cfg.NoCRC32
 }
-
-func (nc *netConn) ListHeader() []string { return nc.c.XDCCListHeader() }
-func (nc *netConn) ListFooter() string   { return nc.c.StatsFooter() }
 
 // --- shared state ---
 
@@ -955,6 +945,22 @@ func (c *Client) SendPack(nc *netConn, target string, p packs.Pack) error {
 	if pos > 1 {
 		nc.Notice(target, fmt.Sprintf("** All slots full, queued as #%d **", pos))
 	}
+	return nil
+}
+
+// sendPacklistImmediate regenerates the packlist file and sends it to target in
+// a goroutine, bypassing the transfer queue (the operator asked for an
+// immediate send).
+func (c *Client) sendPacklistImmediate(nc *netConn, target string) error {
+	path := c.packlistPath()
+	c.exportPacklist() // refresh before sending
+	p, err := packs.FromPath(path)
+	if err != nil {
+		return err
+	}
+	p.Number = -1
+	p.Name = filepath.Base(path)
+	go c.ServeTransfer(&queueItem{nick: target, pack: p, nc: nc}, func() {})
 	return nil
 }
 
@@ -1175,10 +1181,13 @@ func (c *Client) XDCCListHeader() []string {
 	if n > 0 {
 		nick = c.cfg.Networks[0].Nick
 	}
-	s := c.q.Snapshot()
+	freeSlots, slotsMax := 0, c.cfg.SlotsMax
+	if c.q != nil {
+		freeSlots = c.q.Snapshot().FreeSlots
+	}
 	return []string{
 		fmt.Sprintf("** To stop this listing, type \"/MSG %s XDCC STOP\" **", nick),
-		fmt.Sprintf("** %d packs ** %d of %d slots open", len(c.Packlist()), s.FreeSlots, c.cfg.SlotsMax),
+		fmt.Sprintf("** %d packs ** %d of %d slots open", len(c.Packlist()), freeSlots, slotsMax),
 		fmt.Sprintf("** Bandwidth Usage ** Current: %.1fkB/s", c.currentKBPS()),
 		fmt.Sprintf("** To request a file, type \"/MSG %s XDCC SEND x\" **", nick),
 		fmt.Sprintf("** To request details, type \"/MSG %s XDCC INFO x\" **", nick),
@@ -1196,10 +1205,19 @@ func (c *Client) StatsFooter() string {
 		packs.SizeString(c.TotalOffered()), packs.SizeString(c.TotalTransferred()))
 }
 
-// ListHeader / ListFooter satisfy the sxdcc.Host interface (the "N transfers
-// open" header + totals footer for the secure LIST reply).
-func (c *Client) ListHeader() string { return c.SXDCCListHeader() }
-func (c *Client) ListFooter() string { return c.StatsFooter() }
+// PacklistFile returns a freshly-regenerated synthetic pack for the packlist
+// file, used by "SEND list" / "SEND -1" over SXDCC.
+func (c *Client) PacklistFile() (packs.Pack, bool) {
+	path := c.packlistPath()
+	c.exportPacklist()
+	p, err := packs.FromPath(path)
+	if err != nil {
+		return packs.Pack{}, false
+	}
+	p.Number = -1
+	p.Name = filepath.Base(path)
+	return p, true
+}
 
 // diskFreeBytes returns the free disk space (bytes) available on the filesystem
 // containing dir. Linux-only (syscall.Statfs); the bot only builds for Linux.

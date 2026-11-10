@@ -178,7 +178,7 @@ func (c *Client) persist() {
 		log.Printf("state save: %v", err)
 	}
 
-	c.exportPacklists()
+	c.exportPacklist()
 }
 
 // packRecord builds a persisted record from a live pack. Caller holds c.mu.
