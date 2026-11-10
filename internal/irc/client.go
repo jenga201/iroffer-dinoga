@@ -848,6 +848,7 @@ func (c *Client) scan() error {
 		c.announceNew(prev, merged)
 	}
 	c.persist()
+	log.Printf("persist: %d pack(s) saved", len(merged))
 	c.queueCRCVerify(merged)
 	return nil
 }

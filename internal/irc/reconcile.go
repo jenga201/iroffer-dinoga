@@ -5,6 +5,7 @@
 package irc
 
 import (
+	"log"
 	"path/filepath"
 
 	"github.com/jenga201/dinoga/internal/packs"
@@ -171,10 +172,12 @@ func (c *Client) reconcile() error {
 	c.packlist = existing
 	c.mu.Unlock()
 
+	log.Printf("packlist: reconciled %d pack(s)", len(existing))
 	if c.cfg.AutoAddAnn {
 		c.announceNew(prev, c.Packlist())
 	}
 	c.persist()
+	log.Printf("persist: %d pack(s) saved", len(existing))
 	c.queueCRCVerify(verify)
 	return nil
 }
