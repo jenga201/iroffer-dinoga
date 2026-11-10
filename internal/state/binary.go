@@ -35,6 +35,7 @@ const (
 	tagExclude uint8 = 5
 	tagResume  uint8 = 6
 	tagQueue   uint8 = 7
+	tagDirs    uint8 = 8
 )
 
 const (
@@ -122,6 +123,7 @@ func (f *File) MarshalBinary() ([]byte, error) {
 	resumeKeys := sortedPath(f.Resume)
 	excluded := append([]string(nil), f.Excluded...)
 	sort.Strings(excluded)
+	dirKeys := sortedPath(f.Dirs)
 
 	for _, p := range f.Packs {
 		in.add(p.Path)
@@ -139,6 +141,9 @@ func (f *File) MarshalBinary() ([]byte, error) {
 		in.add(s)
 	}
 	for _, s := range resumeKeys {
+		in.add(s)
+	}
+	for _, s := range dirKeys {
 		in.add(s)
 	}
 	for _, q := range f.Queue {
@@ -225,6 +230,14 @@ func (f *File) MarshalBinary() ([]byte, error) {
 			} else {
 				w.u8(0)
 			}
+		}
+	})
+
+	w.section(tagDirs, func(w *writer) {
+		w.uvarint(uint64(len(dirKeys)))
+		for _, path := range dirKeys {
+			w.strRef(in, path)
+			w.uvarint(uint64(f.Dirs[path]))
 		}
 	})
 
@@ -420,6 +433,26 @@ func (f *File) UnmarshalBinary(b []byte) error {
 				f.Queue = append(f.Queue, QueueRecord{
 					Nick: nick, Pack: pack, Net: int(net), Idle: idle != 0,
 				})
+			}
+		case tagDirs:
+			pr := &reader{b: payload}
+			n, err := pr.uvarint()
+			if err != nil {
+				return err
+			}
+			if f.Dirs == nil {
+				f.Dirs = map[string]int64{}
+			}
+			for i := uint64(0); i < n; i++ {
+				path, err := readStrRef(pr, strings)
+				if err != nil {
+					return err
+				}
+				mt, err := pr.uvarint()
+				if err != nil {
+					return err
+				}
+				f.Dirs[path] = int64(mt)
 			}
 		default:
 			// skip unknown tag (already consumed payload)

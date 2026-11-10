@@ -49,7 +49,14 @@ func (c *Client) loadState() {
 	c.extras = map[string]packs.Pack{}
 	c.excluded = map[string]bool{}
 	c.unavailable = map[string]bool{}
+	c.dirs = nil
 	c.packlist = nil
+	if f.Dirs != nil {
+		c.dirs = make(map[string]int64, len(f.Dirs))
+		for k, v := range f.Dirs {
+			c.dirs[k] = v
+		}
+	}
 	if f.Resume != nil {
 		c.resume = f.Resume
 	} else {
@@ -150,6 +157,10 @@ func (c *Client) persist() {
 	for path, off := range c.resume {
 		resume[path] = off
 	}
+	dirs := make(map[string]int64, len(c.dirs))
+	for path, mt := range c.dirs {
+		dirs[path] = mt
+	}
 	sort.Strings(excluded)
 	c.mu.RUnlock()
 
@@ -161,6 +172,7 @@ func (c *Client) persist() {
 		Excluded:  excluded,
 		Resume:    resume,
 		Queue:     queue,
+		Dirs:      dirs,
 		TotalSent: c.totalSent,
 	}); err != nil {
 		log.Printf("state save: %v", err)

@@ -86,6 +86,11 @@ type Client struct {
 	// stay listed (number preserved) but cannot be sent until the file returns.
 	unavailable map[string]bool
 
+	// dirs records each directory's mtime (unix ns) from the last reconcile so
+	// a later reconcile can cheaply detect which directories changed structure
+	// and re-stat only the packs inside them.
+	dirs map[string]int64
+
 	// Name-keyed desc/get fallbacks, populated from the state snapshot so a
 	// legacy import (or a moved file) still attaches metadata when the path no
 	// longer matches. Path keys win over name keys in mergeLocked.

@@ -86,6 +86,20 @@ func TestBinaryLoadSave(t *testing.T) {
 	}
 }
 
+func TestBinaryDirsRoundtrip(t *testing.T) {
+	b, err := (&File{Dirs: map[string]int64{"/data": 1, "/data/sub": 2}}).MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := &File{}
+	if err := out.UnmarshalBinary(b); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Dirs) != 2 || out.Dirs["/data/sub"] != 2 {
+		t.Fatalf("dirs = %#v", out.Dirs)
+	}
+}
+
 func TestLegacyJSONFallback(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")

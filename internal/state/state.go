@@ -39,6 +39,7 @@ type File struct {
 	Excluded  []string         `json:"excluded,omitempty"`
 	Resume    map[string]int64 `json:"resume,omitempty"`
 	Queue     []QueueRecord    `json:"queue,omitempty"`      // queued classic XDCC transfers
+	Dirs      map[string]int64 `json:"dirs,omitempty"`       // per-directory mtime (unix ns) for cheap change detection
 	TotalSent int64            `json:"total_sent,omitempty"` // cumulative bytes transferred
 }
 

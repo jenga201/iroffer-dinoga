@@ -278,6 +278,27 @@ func TestWalkNamesRecursive(t *testing.T) {
 	}
 }
 
+func TestWalkCensusDirMtimes(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "a"), 0o700)
+	writeFile(t, dir, "root.bin", []byte("r"))
+	writeFile(t, filepath.Join(dir, "a"), "one.bin", []byte("1"))
+
+	files, dirTimes, err := WalkCensus(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("files = %v, want 2", files)
+	}
+	if _, ok := dirTimes[dir]; !ok {
+		t.Fatalf("dirTimes missing root %q: %v", dir, dirTimes)
+	}
+	if _, ok := dirTimes[filepath.Join(dir, "a")]; !ok {
+		t.Fatalf("dirTimes missing subdir: %v", dirTimes)
+	}
+}
+
 func names(pl []Pack) []string {
 	out := make([]string, len(pl))
 	for i := range pl {

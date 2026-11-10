@@ -148,3 +148,39 @@ func TestLoadStateAuthoritative(t *testing.T) {
 		t.Fatalf("restored packlist = %#v", pl)
 	}
 }
+
+func TestReconcileDetectsReplacement(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(t.TempDir(), "state")
+
+	writeReconFile(t, dir, "a.bin", "one")
+	c := New(config.Config{FileDir: dir, StateFile: statePath}, nil)
+	if err := c.scan(); err != nil {
+		t.Fatal(err)
+	}
+
+	// First reconcile only seeds the directory mtime baselines.
+	if err := c.reconcile(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Same-path replacement: delete then recreate with different content.
+	p := filepath.Join(dir, "a.bin")
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	content := "much longer replacement content"
+	writeReconFile(t, dir, "a.bin", content)
+
+	if err := c.reconcile(); err != nil {
+		t.Fatal(err)
+	}
+
+	pl := c.Packlist()
+	if len(pl) != 1 || pl[0].Number != 1 {
+		t.Fatalf("replacement should keep number: %#v", pl)
+	}
+	if pl[0].Size != int64(len(content)) {
+		t.Fatalf("size = %d, want %d (replacement not detected)", pl[0].Size, len(content))
+	}
+}

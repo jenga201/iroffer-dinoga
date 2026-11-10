@@ -5,6 +5,8 @@
 package irc
 
 import (
+	"path/filepath"
+
 	"github.com/jenga201/dinoga/internal/packs"
 )
 
@@ -69,14 +71,15 @@ func dedupByInode(pl []packs.Pack) []packs.Pack {
 }
 
 // reconcile updates the authoritative pack list against the disk cheaply: a
-// names-only directory walk detects missing and new files without stat'ing the
-// (possibly millions of) existing files, so it stays fast over SMB/NFS/rclone.
-// New files are stat'ed once to record size/identity and queued for CRC
-// verification; missing files are marked unavailable (number preserved).
-// In-place changes to an already-listed file are not detected by this walk
-// (they are handled by auto_crc_check / at send time).
+// single recursive walk collects file names (no per-file stat) and each
+// directory's mtime (one stat per directory). Missing and new files are
+// detected from names; a changed parent-directory mtime is the cheap hint to
+// re-stat just the packs in that directory, catching delete+create replacements
+// without stat'ing the whole tree. In-place content overwrite of a file (which
+// does not change its directory mtime) is detected by auto_crc_check / at send
+// time instead.
 func (c *Client) reconcile() error {
-	names, err := packs.WalkNames(c.cfg.FileDir, c.scanOptions()...)
+	names, dirTimes, err := packs.WalkCensus(c.cfg.FileDir, c.scanOptions()...)
 	if err != nil {
 		return err
 	}
@@ -116,11 +119,25 @@ func (c *Client) reconcile() error {
 			}
 			continue
 		}
-		// Scanned pack under filedir: presence is all the walk can tell cheaply.
-		if present[p.Path] {
-			delete(c.unavailable, p.Path)
-		} else {
+		// Scanned pack under filedir: presence comes from the names walk; a
+		// changed parent-directory mtime is the cheap hint to re-stat just this
+		// pack and detect a replacement (delete+create) cheaply.
+		if !present[p.Path] {
 			c.markUnavailableLocked(p.Path)
+			continue
+		}
+		delete(c.unavailable, p.Path)
+		parent := filepath.Dir(p.Path)
+		prevMT, hadPrev := c.dirs[parent]
+		curMT, hasCur := dirTimes[parent]
+		// Only a directory with a prior baseline whose mtime changed triggers a
+		// re-stat; the first reconcile after import/upgrade just seeds dirTimes.
+		if hadPrev && hasCur && prevMT != curMT {
+			np, err := packs.FromPath(p.Path)
+			if err == nil && changed(np, *p) {
+				p.Size, p.ModTime, p.Dev, p.Ino = np.Size, np.ModTime, np.Dev, np.Ino
+				verify = append(verify, *p)
+			}
 		}
 	}
 
@@ -150,6 +167,7 @@ func (c *Client) reconcile() error {
 	}
 	c.pruneMapsLocked(existing)
 
+	c.dirs = dirTimes
 	c.packlist = existing
 	c.mu.Unlock()
 

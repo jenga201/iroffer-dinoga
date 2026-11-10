@@ -216,22 +216,35 @@ func FromPath(p string) (Pack, error) {
 }
 
 // WalkNames returns the full paths of every non-directory entry under root,
-// recursively and without stat'ing the files themselves (only directory
-// listings are read — cheap over SMB/NFS/rclone). The match/exclude globs are
-// applied to base names; min-size, hashing, dedup and natural ordering are the
-// caller's responsibility (callers typically stat only the files they add).
+// recursively and without stat'ing the files themselves. It is a thin wrapper
+// over WalkCensus for callers that only need the file list.
 func WalkNames(root string, opts ...Option) ([]string, error) {
+	files, _, err := WalkCensus(root, opts...)
+	return files, err
+}
+
+// WalkCensus returns the full paths of every non-directory entry under root
+// (recursively, without stat'ing those files) plus a map of every directory's
+// mtime (one stat per directory). The match/exclude globs apply to file base
+// names. This is a single pass, so the network cost is O(directories) reads
+// plus O(entries) local work — cheap over SMB/NFS/rclone.
+func WalkCensus(root string, opts ...Option) ([]string, map[string]int64, error) {
 	o := &options{}
 	for _, opt := range opts {
 		opt(o)
 	}
 
-	var out []string
+	var files []string
+	dirTimes := map[string]int64{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
+			info, err := d.Info()
+			if err == nil {
+				dirTimes[p] = info.ModTime().UnixNano()
+			}
 			return nil
 		}
 		name := d.Name()
@@ -241,14 +254,14 @@ func WalkNames(root string, opts ...Option) ([]string, error) {
 		if len(o.exclude) > 0 && matchesAny(o.exclude, name) {
 			return nil
 		}
-		out = append(out, p)
+		files = append(files, p)
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	sort.Strings(out)
-	return out, nil
+	sort.Strings(files)
+	return files, dirTimes, nil
 }
 
 // accept reports whether a file matches the scan filters (used once a stat is
