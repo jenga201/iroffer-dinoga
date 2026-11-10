@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -37,6 +38,9 @@ type Pack struct {
 	ModTime time.Time
 	Desc    string // optional operator/user-facing description (set by `chdesc`)
 	Gets    int64  // times this pack has been transferred (tracked by the bot, not from disk)
+
+	Dev uint64 // filesystem device of the file (change detection / inode dedup)
+	Ino uint64 // filesystem inode of the file (change detection / inode dedup)
 
 	hash *hashState // memoized checksums; shared by copies of this pack
 }
@@ -175,13 +179,25 @@ func Scan(dir string, opts ...Option) ([]Pack, error) {
 }
 
 func newPack(path, name string, info fs.FileInfo) Pack {
+	dev, ino := statIdentity(info)
 	return Pack{
 		Name:    name,
 		Path:    path,
 		Size:    info.Size(),
 		ModTime: info.ModTime(),
 		hash:    &hashState{},
+		Dev:     dev,
+		Ino:     ino,
 	}
+}
+
+// statIdentity returns the filesystem device+inode for change detection and
+// inode-level dedup, or (0,0) when unavailable.
+func statIdentity(info fs.FileInfo) (uint64, uint64) {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return uint64(st.Dev), uint64(st.Ino)
+	}
+	return 0, 0
 }
 
 // FromPath builds a Pack for a single file path, statting it for its name,

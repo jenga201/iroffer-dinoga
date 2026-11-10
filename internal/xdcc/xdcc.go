@@ -69,12 +69,12 @@ func send(c Client, target, message string) {
 	}
 
 	pl := c.Packlist()
-	if num < 1 || num > len(pl) {
+	p, ok := findPack(pl, num)
+	if !ok {
 		c.Notice(target, fmt.Sprintf("** No such pack: %d **", num))
 		return
 	}
 
-	p := pl[num-1]
 	c.Notice(target, fmt.Sprintf("** Sending You Pack #%d (%s) **", p.Number, p.Name))
 	if err := c.SendPack(target, p); err != nil {
 		c.Notice(target, fmt.Sprintf("** Send failed: %v **", err))
@@ -89,7 +89,7 @@ func info(c Client, target, message string) {
 		num, _ = strconv.Atoi(strings.TrimPrefix(fields[2], "#"))
 	}
 	pl := c.Packlist()
-	p, ok := lookup(pl, num)
+	p, ok := findPack(pl, num)
 	if !ok {
 		c.Notice(target, fmt.Sprintf("** No such pack: %d **", num))
 		return
@@ -130,8 +130,11 @@ func batch(c Client, target, message string) {
 	}
 
 	pl := c.Packlist()
-	for n := start; n <= end && n <= len(pl); n++ {
-		p := pl[n-1]
+	for n := start; n <= end; n++ {
+		p, ok := findPack(pl, n)
+		if !ok {
+			break // numbers may have gaps; stop at the first missing number
+		}
 		c.Notice(target, fmt.Sprintf("** Sending You Pack #%d (%s) **", p.Number, p.Name))
 		if err := c.SendPack(target, p); err != nil {
 			c.Notice(target, fmt.Sprintf("** Send failed: %v **", err))
@@ -139,11 +142,16 @@ func batch(c Client, target, message string) {
 	}
 }
 
-func lookup(pl []packs.Pack, num int) (packs.Pack, bool) {
-	if num < 1 || num > len(pl) {
+func findPack(pl []packs.Pack, num int) (packs.Pack, bool) {
+	if num < 1 {
 		return packs.Pack{}, false
 	}
-	return pl[num-1], true
+	for _, p := range pl {
+		if p.Number == num {
+			return p, true
+		}
+	}
+	return packs.Pack{}, false
 }
 
 // remove cancels the caller's oldest queued transfer: "xdcc remove" / "xdcc cancel".

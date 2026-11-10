@@ -82,6 +82,10 @@ type Client struct {
 	gets      map[string]int64      // per-pack transfer count (path -> times)
 	totalSent int64                 // aggregate bytes transferred
 
+	// unavailable marks packs whose file was missing on the last reconcile; they
+	// stay listed (number preserved) but cannot be sent until the file returns.
+	unavailable map[string]bool
+
 	// Name-keyed desc/get fallbacks, populated from the state snapshot so a
 	// legacy import (or a moved file) still attaches metadata when the path no
 	// longer matches. Path keys win over name keys in mergeLocked.
@@ -184,8 +188,10 @@ func (c *Client) Run(ctx context.Context) error {
 		log.Printf("web: %v", err)
 	}
 	c.loadState()
-	if err := c.scan(); err != nil {
-		log.Printf("initial scan of %s: %v", c.cfg.FileDir, err)
+	if !c.hasAuthoritativeList() {
+		if err := c.scan(); err != nil {
+			log.Printf("initial scan of %s: %v", c.cfg.FileDir, err)
+		}
 	}
 	if c.cfg.AutoAdd > 0 {
 		go c.rescanLoop(ctx, time.Duration(c.cfg.AutoAdd)*time.Second)
@@ -835,19 +841,17 @@ func (c *Client) scan() error {
 		c.announceNew(prev, merged)
 	}
 	c.persist()
-	c.queueCRCVerify()
+	c.queueCRCVerify(merged)
 	return nil
 }
 
 // scanOptions builds the packs.Scan option list from the configured filters
-// (noduplicatefiles, adddir_exclude/match, adddir_min_size, nat_sort).
+// (adddir_exclude/match, adddir_min_size, nat_sort). Duplicate removal happens
+// after merging (see mergeLocked/reconcile), so it also covers runtime extras.
 func (c *Client) scanOptions() []packs.Option {
 	var opts []packs.Option
 	if c.cfg.NaturalSort {
 		opts = append(opts, packs.WithNaturalSort())
-	}
-	if c.cfg.NoDuplicateFiles {
-		opts = append(opts, packs.WithDedup())
 	}
 	if len(c.cfg.AddDirExclude) > 0 {
 		opts = append(opts, packs.WithExclude(c.cfg.AddDirExclude...))
@@ -869,7 +873,7 @@ func (c *Client) rescanLoop(ctx context.Context, d time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := c.scan(); err != nil {
+			if err := c.reconcile(); err != nil {
 				log.Printf("rescan: %v", err)
 			}
 		}
@@ -924,6 +928,9 @@ func (c *Client) CancelQueued(target string) bool {
 func (c *Client) SendPack(nc *netConn, target string, p packs.Pack) error {
 	if c.isCRCBad(p.Path) {
 		return fmt.Errorf("pack is locked (bad CRC32)")
+	}
+	if c.isUnavailable(p.Path) {
+		return fmt.Errorf("pack is currently unavailable")
 	}
 	key := strconv.FormatInt(atomic.AddInt64(&c.nextKey, 1), 10)
 	c.qmu.Lock()
@@ -1574,14 +1581,16 @@ func (c *Client) Packlist() []packs.Pack {
 
 func (c *Client) PackByNumber(n int) (packs.Pack, bool) {
 	pl := c.Packlist()
-	if n < 1 || n > len(pl) {
-		return packs.Pack{}, false
+	for _, p := range pl {
+		if p.Number != n {
+			continue
+		}
+		if c.isCRCBad(p.Path) || c.unavailable[p.Path] {
+			return packs.Pack{}, false
+		}
+		return p, true
 	}
-	p := pl[n-1]
-	if c.isCRCBad(p.Path) {
-		return packs.Pack{}, false
-	}
-	return p, true
+	return packs.Pack{}, false
 }
 
 func (c *Client) OpenFile(path string) (io.ReadCloser, error) {

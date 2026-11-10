@@ -25,9 +25,9 @@ func (c *Client) crcVerifier(ctx context.Context) {
 	}
 }
 
-// queueCRCVerify hands the latest packlist snapshot to the background verifier,
-// dropping any queued-but-not-yet-started pass so a fresh rescan wins.
-func (c *Client) queueCRCVerify() {
+// queueCRCVerify hands the given pack snapshot to the background verifier,
+// dropping any queued-but-not-yet-started pass so a fresh result wins.
+func (c *Client) queueCRCVerify(pl []packs.Pack) {
 	if c.crcVerifyCh == nil {
 		return
 	}
@@ -35,7 +35,7 @@ func (c *Client) queueCRCVerify() {
 	case <-c.crcVerifyCh:
 	default:
 	}
-	c.crcVerifyCh <- c.Packlist()
+	c.crcVerifyCh <- pl
 }
 
 // verifyCRCs runs one auto_crc_check pass. auto_crc_check locks (and logs)
@@ -95,6 +95,14 @@ func (c *Client) isCRCBad(path string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.crcBad[path]
+}
+
+// isUnavailable reports whether the pack at path is missing from disk (marked
+// by reconcile) and therefore cannot be sent.
+func (c *Client) isUnavailable(path string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.unavailable[path]
 }
 
 // setCRCBad marks or clears a pack's "badcrc" lock, logging state changes. An

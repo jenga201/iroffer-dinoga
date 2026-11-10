@@ -11,12 +11,16 @@ import (
 
 // PackRecord is one persisted pack-listing entry.
 type PackRecord struct {
-	Number int    `json:"number"`
-	Name   string `json:"name"`
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	Desc   string `json:"desc,omitempty"`
-	Gets   int64  `json:"gets,omitempty"` // times this pack has been transferred
+	Number      int    `json:"number"`
+	Name        string `json:"name"` // basename; derived from Path when reading the binary form
+	Path        string `json:"path"`
+	Size        int64  `json:"size"`
+	Desc        string `json:"desc,omitempty"`
+	Gets        int64  `json:"gets,omitempty"`  // times this pack has been transferred
+	ModTime     int64  `json:"mtime,omitempty"` // unix nanoseconds, for change detection
+	Dev         uint64 `json:"dev,omitempty"`
+	Ino         uint64 `json:"ino,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"` // file missing on last reconcile
 }
 
 // QueueRecord is one queued (not yet started) classic XDCC transfer, persisted
@@ -39,7 +43,8 @@ type File struct {
 }
 
 // Load reads and decodes the state file at path. A missing file returns an
-// empty File with no error.
+// empty File with no error. Both the native binary format and the legacy JSON
+// format are accepted (JSON is decoded for migration compatibility).
 func Load(path string) (*File, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -49,8 +54,14 @@ func Load(path string) (*File, error) {
 		return nil, err
 	}
 	f := &File{}
-	if err := json.Unmarshal(b, f); err != nil {
-		return nil, err
+	if IsNativeBinary(b) {
+		if err := f.UnmarshalBinary(b); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := json.Unmarshal(b, f); err != nil {
+			return nil, err
+		}
 	}
 	if f.Resume == nil {
 		f.Resume = map[string]int64{}
@@ -58,13 +69,13 @@ func Load(path string) (*File, error) {
 	return f, nil
 }
 
-// Save marshals f as JSON and writes it to path atomically (temp file + rename).
+// Save encodes f in the native binary format and writes it to path atomically
+// (temp file + rename).
 func Save(path string, f *File) error {
-	b, err := json.MarshalIndent(f, "", "  ")
+	b, err := f.MarshalBinary()
 	if err != nil {
 		return err
 	}
-	b = append(b, '\n')
 	dir := filepath.Dir(path)
 	if dir != "" {
 		if err := os.MkdirAll(dir, 0o700); err != nil {

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jenga201/dinoga/internal/admin"
 	"github.com/jenga201/dinoga/internal/dcc"
@@ -19,10 +20,10 @@ import (
 	"github.com/jenga201/dinoga/internal/state"
 )
 
-// loadState restores the runtime pack mutations (extras, descriptions, and
-// exclusions) persisted in the state file. It is called once at startup, before
-// the first scan merges them with the disk listing. A dropped-in iroffer binary
-// statefile is migrated first (renamed *.bak and rewritten as JSON).
+// loadState restores the authoritative pack list plus runtime mutations from
+// the state file. It is called once at startup, before any disk activity, so a
+// restart does not re-scan filedir. A dropped-in iroffer binary statefile is
+// migrated first (renamed *.bak and rewritten in the native binary format).
 func (c *Client) loadState() {
 	if c.cfg.StateFile == "" {
 		return
@@ -41,56 +42,46 @@ func (c *Client) loadState() {
 	}
 
 	c.mu.Lock()
-	for _, rec := range f.Extras {
-		p, perr := packs.FromPath(rec.Path)
-		if perr != nil {
-			continue // the added file no longer exists
-		}
-		p.Desc = rec.Desc
-		if c.extras == nil {
-			c.extras = map[string]packs.Pack{}
-		}
-		c.extras[p.Path] = p
+	c.descs = map[string]string{}
+	c.descsByName = map[string]string{}
+	c.gets = map[string]int64{}
+	c.getsByName = map[string]int64{}
+	c.extras = map[string]packs.Pack{}
+	c.excluded = map[string]bool{}
+	c.unavailable = map[string]bool{}
+	c.packlist = nil
+	if f.Resume != nil {
+		c.resume = f.Resume
+	} else {
+		c.resume = map[string]int64{}
 	}
-	for _, rec := range f.Packs {
-		if rec.Desc == "" {
-			continue
+	c.totalSent = f.TotalSent
+
+	records := append([]state.PackRecord(nil), f.Packs...)
+	records = append(records, f.Extras...)
+	sort.SliceStable(records, func(i, j int) bool { return records[i].Number < records[j].Number })
+	for _, rec := range records {
+		p := recToPack(rec)
+		c.packlist = append(c.packlist, p)
+		if rec.Desc != "" {
+			c.descs[rec.Path] = rec.Desc
+			c.descsByName[p.Name] = rec.Desc
 		}
-		if c.descs == nil {
-			c.descs = map[string]string{}
+		if rec.Gets > 0 {
+			c.gets[rec.Path] = rec.Gets
+			c.getsByName[p.Name] = rec.Gets
 		}
-		c.descs[rec.Path] = rec.Desc
-		if rec.Name != "" {
-			if c.descsByName == nil {
-				c.descsByName = map[string]string{}
-			}
-			c.descsByName[rec.Name] = rec.Desc
+		if rec.Unavailable {
+			c.unavailable[rec.Path] = true
+		}
+	}
+	for _, rec := range f.Extras {
+		if p, ok := packByPathLocked(c.packlist, rec.Path); ok {
+			c.extras[rec.Path] = p
 		}
 	}
 	for _, path := range f.Excluded {
-		if c.excluded == nil {
-			c.excluded = map[string]bool{}
-		}
 		c.excluded[path] = true
-	}
-	if f.Resume != nil {
-		c.resume = f.Resume
-	}
-	c.totalSent = f.TotalSent
-	if c.gets == nil {
-		c.gets = map[string]int64{}
-	}
-	for _, rec := range append(f.Packs, f.Extras...) {
-		if rec.Gets <= 0 {
-			continue
-		}
-		c.gets[rec.Path] = rec.Gets
-		if rec.Name != "" {
-			if c.getsByName == nil {
-				c.getsByName = map[string]int64{}
-			}
-			c.getsByName[rec.Name] = rec.Gets
-		}
 	}
 	c.mu.Unlock()
 
@@ -99,8 +90,38 @@ func (c *Client) loadState() {
 	c.restoreMu.Unlock()
 }
 
-// persist snapshots the current pack list (plus extras, descriptions, resume
-// offsets, and exclusions) to the state file.
+// recToPack converts a persisted record back to a live pack. Name is derived
+// from Path when the record lacks it (the native binary form stores only Path).
+func recToPack(rec state.PackRecord) packs.Pack {
+	name := rec.Name
+	if name == "" && rec.Path != "" {
+		name = filepath.Base(rec.Path)
+	}
+	return packs.Pack{
+		Number:  rec.Number,
+		Name:    name,
+		Path:    rec.Path,
+		Size:    rec.Size,
+		ModTime: time.Unix(0, rec.ModTime),
+		Desc:    rec.Desc,
+		Gets:    rec.Gets,
+		Dev:     rec.Dev,
+		Ino:     rec.Ino,
+	}
+}
+
+func packByPathLocked(pl []packs.Pack, path string) (packs.Pack, bool) {
+	for _, p := range pl {
+		if p.Path == path {
+			return p, true
+		}
+	}
+	return packs.Pack{}, false
+}
+
+// persist snapshots the current pack list (split into scanned packs vs runtime
+// extras), descriptions, resume offsets, exclusions, and queue to the state
+// file.
 func (c *Client) persist() {
 	if c.cfg.StateFile == "" {
 		return
@@ -108,11 +129,19 @@ func (c *Client) persist() {
 	c.backupState()
 
 	c.mu.RLock()
-	packsSlice := recordPackList(c.packlist)
+	packsSlice := make([]state.PackRecord, 0, len(c.packlist))
 	extras := make([]state.PackRecord, 0, len(c.extras))
-	for _, p := range c.extras {
-		extras = append(extras, packRecord(p))
+	for _, p := range c.packlist {
+		rec := c.packRecord(p)
+		if _, isExtra := c.extras[p.Path]; isExtra {
+			extras = append(extras, rec)
+		} else {
+			packsSlice = append(packsSlice, rec)
+		}
 	}
+	sort.Slice(packsSlice, func(i, j int) bool { return packsSlice[i].Number < packsSlice[j].Number })
+	sort.Slice(extras, func(i, j int) bool { return extras[i].Number < extras[j].Number })
+
 	excluded := make([]string, 0, len(c.excluded))
 	for path := range c.excluded {
 		excluded = append(excluded, path)
@@ -138,6 +167,22 @@ func (c *Client) persist() {
 	}
 
 	c.exportPacklists()
+}
+
+// packRecord builds a persisted record from a live pack. Caller holds c.mu.
+func (c *Client) packRecord(p packs.Pack) state.PackRecord {
+	return state.PackRecord{
+		Number:      p.Number,
+		Name:        p.Name,
+		Path:        p.Path,
+		Size:        p.Size,
+		Desc:        p.Desc,
+		Gets:        p.Gets,
+		ModTime:     p.ModTime.UnixNano(),
+		Dev:         p.Dev,
+		Ino:         p.Ino,
+		Unavailable: c.unavailable[p.Path],
+	}
 }
 
 // queueSnapshot returns the queued (not yet started) classic XDCC transfers to
@@ -280,12 +325,16 @@ func (c *Client) mergeLocked(disk []packs.Pack) []packs.Pack {
 		}
 		return out[i].Path < out[j].Path
 	})
+	out = dedupByName(out)
+	if c.cfg.NoDuplicateFiles {
+		out = dedupByInode(out)
+	}
 	renumberPacks(out)
 	return out
 }
 
-// addPack stats path and adds it to the pack list as a runtime extra. It is
-// idempotent for a path that is already listed.
+// addPack stats path and appends it as a runtime extra with the next available
+// pack number (existing numbers are never renumbered). Idempotent for a path.
 func (c *Client) addPack(path string) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -299,43 +348,47 @@ func (c *Client) addPack(path string) error {
 	c.mu.Lock()
 	for i := range c.packlist {
 		if c.packlist[i].Path == p.Path {
+			delete(c.unavailable, p.Path)
 			c.mu.Unlock()
 			return nil // already listed
 		}
 	}
 	delete(c.excluded, p.Path)
+	delete(c.unavailable, p.Path)
 	if d := c.descs[p.Path]; d != "" {
 		p.Desc = d
 	}
 	if c.extras == nil {
 		c.extras = map[string]packs.Pack{}
 	}
+	p.Number = nextPackNumber(c.packlist)
 	c.extras[p.Path] = p
 	c.packlist = append(c.packlist, p)
-	renumberPacks(c.packlist)
 	c.mu.Unlock()
 
 	c.persist()
 	return nil
 }
 
-// removePack removes pack number n (1-based) from the list and records its path
-// as excluded so a later rescan does not re-add a disk file.
+// removePack removes the pack with the given number and marks its path excluded
+// so a later rescan does not re-add it. Numbers of remaining packs are preserved
+// (a gap is left where the removed pack was).
 func (c *Client) removePack(n int) error {
 	c.mu.Lock()
-	if n < 1 || n > len(c.packlist) {
+	idx, p, ok := packByNumberLocked(c.packlist, n)
+	if !ok {
 		c.mu.Unlock()
 		return fmt.Errorf("no such pack: %d", n)
 	}
-	p := c.packlist[n-1]
 	if c.excluded == nil {
 		c.excluded = map[string]bool{}
 	}
 	c.excluded[p.Path] = true
 	delete(c.extras, p.Path)
 	delete(c.descs, p.Path)
-	c.packlist = append(c.packlist[:n-1], c.packlist[n:]...)
-	renumberPacks(c.packlist)
+	delete(c.gets, p.Path)
+	delete(c.unavailable, p.Path)
+	c.packlist = append(c.packlist[:idx], c.packlist[idx+1:]...)
 	c.mu.Unlock()
 
 	c.persist()
@@ -345,20 +398,27 @@ func (c *Client) removePack(n int) error {
 // setDesc sets (or, for an empty desc, clears) the description of pack n.
 func (c *Client) setDesc(n int, desc string) error {
 	c.mu.Lock()
-	if n < 1 || n > len(c.packlist) {
+	idx, p, ok := packByNumberLocked(c.packlist, n)
+	if !ok {
 		c.mu.Unlock()
 		return fmt.Errorf("no such pack: %d", n)
 	}
-	p := c.packlist[n-1]
 	if desc == "" {
 		delete(c.descs, p.Path)
+		if c.descsByName != nil {
+			delete(c.descsByName, p.Name)
+		}
 	} else {
 		if c.descs == nil {
 			c.descs = map[string]string{}
 		}
 		c.descs[p.Path] = desc
+		if c.descsByName == nil {
+			c.descsByName = map[string]string{}
+		}
+		c.descsByName[p.Name] = desc
 	}
-	c.packlist[n-1].Desc = desc
+	c.packlist[idx].Desc = desc
 	if e, ok := c.extras[p.Path]; ok {
 		e.Desc = desc
 		c.extras[p.Path] = e
@@ -460,21 +520,24 @@ func renumberPacks(pl []packs.Pack) {
 	}
 }
 
-func packRecord(p packs.Pack) state.PackRecord {
-	return state.PackRecord{
-		Number: p.Number,
-		Name:   p.Name,
-		Path:   p.Path,
-		Size:   p.Size,
-		Desc:   p.Desc,
-		Gets:   p.Gets,
+// nextPackNumber returns the first unused pack number (max existing + 1).
+func nextPackNumber(pl []packs.Pack) int {
+	max := 0
+	for _, p := range pl {
+		if p.Number > max {
+			max = p.Number
+		}
 	}
+	return max + 1
 }
 
-func recordPackList(pl []packs.Pack) []state.PackRecord {
-	out := make([]state.PackRecord, len(pl))
+// packByNumberLocked returns the index and pack with the given number. Caller
+// holds c.mu.
+func packByNumberLocked(pl []packs.Pack, n int) (int, packs.Pack, bool) {
 	for i, p := range pl {
-		out[i] = packRecord(p)
+		if p.Number == n {
+			return i, p, true
+		}
 	}
-	return out
+	return 0, packs.Pack{}, false
 }

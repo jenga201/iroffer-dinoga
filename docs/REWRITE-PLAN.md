@@ -86,7 +86,7 @@ iroffer-dinoga/
 │   ├── sdcc/                   # SDCC admin chat server
 │   ├── queue/                  # slots/queues/idle queue
 │   ├── transfer/               # bandwidth throttle
-│   ├── state/                  # JSON statefile (packs, descs, extras, resume, queue) + iroffer binary import
+│   ├── state/                  # compact binary statefile (packs, descs, extras, resume, queue) + iroffer IRFR import
 │   ├── admin/                  # admin command registry
 │   ├── web/                    # HTTP packlist interface
 │   ├── acl/                    # hostmask allow/deny
@@ -200,7 +200,8 @@ iroffer-dinoga/
 - [x] `autoadd_time` periodic rescan (off the IRC loop)
 - [x] Natural sort (`strnatcmp` style) — `packs.WithNaturalSort()` option, wired to the `nat_sort` config directive
 - [x] `addpack` / `removepack` / `chdesc` (with #12; descriptions persisted and shown in `xdcc info`)
-- [x] `noduplicatefiles` / `no_duplicate_filenames`
+- [x] Duplicate filenames are always removed: same basename keeps the CRC-matching (or larger) file; `noduplicatefiles` additionally dedups same-inode hardlinks
+- [x] State-authoritative list + append-only reconcile: restart loads the list without a disk scan, `autoadd_time` appends new files and detects replaced/missing packs
 - [x] `adddir_exclude` / `adddir_match` / `adddir_min_size`
 - [x] MD5/SFV sidecars + groups — DROPped (dinoga has no release-group concept; MD5/CRC32 are lazy per-pack checksums)
 
@@ -218,10 +219,11 @@ iroffer-dinoga/
 
 ### 10. State persistence — KEEP
 
-- [x] Save/load packlist (JSON `statefile` via `internal/state`)
+- [x] Compact **binary** statefile (`internal/state`): interned strings, LEB128 varints, per-pack `dev`/`ino`/`mtime` for change detection, trailing CRC32; legacy JSON still readable for migration
+- [x] State is the **authoritative pack list**: startup loads it directly (no `filedir` scan); `autoadd_time` runs an append-only reconcile (new files appended, replaced files re-checked, missing files marked unavailable, numbers stable)
 - [x] resume-point persistence (per-pack offsets) + `old_statefile` rolling backup
 - [x] queue re-offer across restart (queued classic XDCC transfers are persisted and re-offered once their network re-registers)
-- [x] iroffer binary statefile import (magic `IRFR`): drop-in `*.state` is migrated to JSON, renamed `.bak`, importing per-pack name-keyed `desc`/`gets` + aggregate `total_sent`
+- [x] iroffer binary statefile import (magic `IRFR`): drop-in `*.state` is migrated, renamed `.bak`, importing per-pack name-keyed `desc`/`gets` + aggregate `total_sent`
 
 ### 11. HTTP web interface — KEEP* (native templates)
 

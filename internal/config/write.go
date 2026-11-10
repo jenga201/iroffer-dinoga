@@ -236,7 +236,8 @@ const configHeader = `# dinoga config (generated)
 # maxidlequeuedperperson <n>
 # transfermaxspeed <KB/s> per-transfer cap (0 = unlimited)
 # overallmaxspeed <KB/s>  global cap (0 = unlimited)
-# noduplicatefiles yes    drop duplicate name+size
+# noduplicatefiles yes    also dedup hardlinks by inode (duplicate basenames are
+#                         always removed: keep the CRC-matching or larger file)
 # adddir_exclude <glob>   skip matching files (repeatable)
 # adddir_match <glob>     only include matching files (repeatable)
 # adddir_min_size <bytes> skip smaller files
