@@ -215,6 +215,44 @@ func FromPath(p string) (Pack, error) {
 	return newPack(filepath.Clean(p), filepath.Base(p), info), nil
 }
 
+// WalkNames returns the full paths of every non-directory entry under root,
+// recursively and without stat'ing the files themselves (only directory
+// listings are read — cheap over SMB/NFS/rclone). The match/exclude globs are
+// applied to base names; min-size, hashing, dedup and natural ordering are the
+// caller's responsibility (callers typically stat only the files they add).
+func WalkNames(root string, opts ...Option) ([]string, error) {
+	o := &options{}
+	for _, opt := range opts {
+		opt(o)
+	}
+
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if len(o.match) > 0 && !matchesAny(o.match, name) {
+			return nil
+		}
+		if len(o.exclude) > 0 && matchesAny(o.exclude, name) {
+			return nil
+		}
+		out = append(out, p)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// accept reports whether a file matches the scan filters (used once a stat is
+// available, e.g. for min-size).
 func accept(o *options, name string, info fs.FileInfo) bool {
 	if info.Size() < o.minSize {
 		return false

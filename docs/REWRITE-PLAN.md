@@ -196,12 +196,12 @@ iroffer-dinoga/
 
 ### 7. Pack management — KEEP (partial)
 
-- [x] Scan `filedir` / `autoadd_dir`
-- [x] `autoadd_time` periodic rescan (off the IRC loop)
+- [x] Scan `filedir` / `autoadd_dir` **recursively** (all sub-directories)
+- [x] `autoadd_time` periodic reconcile via a names-only directory walk (no per-file stat), so it stays cheap over SMB/NFS/rclone; new files are stat'ed once and CRC-checked
 - [x] Natural sort (`strnatcmp` style) — `packs.WithNaturalSort()` option, wired to the `nat_sort` config directive
 - [x] `addpack` / `removepack` / `chdesc` (with #12; descriptions persisted and shown in `xdcc info`)
 - [x] Duplicate filenames are always removed: same basename keeps the CRC-matching (or larger) file; `noduplicatefiles` additionally dedups same-inode hardlinks
-- [x] State-authoritative list + append-only reconcile: restart loads the list without a disk scan, `autoadd_time` appends new files and detects replaced/missing packs
+- [x] State-authoritative list + append-only reconcile: restart loads the list without a disk scan, then a names-only walk marks missing/new files (missing kept-but-unavailable, new appended with fresh numbers)
 - [x] `adddir_exclude` / `adddir_match` / `adddir_min_size`
 - [x] MD5/SFV sidecars + groups — DROPped (dinoga has no release-group concept; MD5/CRC32 are lazy per-pack checksums)
 

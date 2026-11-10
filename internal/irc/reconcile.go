@@ -68,18 +68,21 @@ func dedupByInode(pl []packs.Pack) []packs.Pack {
 	return out
 }
 
-// reconcile updates the authoritative pack list against the disk: existing
-// changed/replaced files keep number+gets+position but are re-verified, new
-// files are appended with fresh numbers, and missing files are marked
-// unavailable (number preserved). Duplicates are removed by the dedup rules.
+// reconcile updates the authoritative pack list against the disk cheaply: a
+// names-only directory walk detects missing and new files without stat'ing the
+// (possibly millions of) existing files, so it stays fast over SMB/NFS/rclone.
+// New files are stat'ed once to record size/identity and queued for CRC
+// verification; missing files are marked unavailable (number preserved).
+// In-place changes to an already-listed file are not detected by this walk
+// (they are handled by auto_crc_check / at send time).
 func (c *Client) reconcile() error {
-	disk, err := packs.Scan(c.cfg.FileDir, c.scanOptions()...)
+	names, err := packs.WalkNames(c.cfg.FileDir, c.scanOptions()...)
 	if err != nil {
 		return err
 	}
-	diskByPath := make(map[string]packs.Pack, len(disk))
-	for _, p := range disk {
-		diskByPath[p.Path] = p
+	present := make(map[string]bool, len(names))
+	for _, n := range names {
+		present[n] = true
 	}
 
 	c.mu.Lock()
@@ -87,13 +90,20 @@ func (c *Client) reconcile() error {
 	existing := append([]packs.Pack(nil), c.packlist...)
 	var verify []packs.Pack
 
-	// 1. Update existing entries in place.
+	seen := make(map[string]bool, len(existing))
+	maxNum := 0
 	for i := range existing {
 		p := &existing[i]
+		seen[p.Path] = true
+		if p.Number > maxNum {
+			maxNum = p.Number
+		}
 		if c.excluded[p.Path] {
 			continue
 		}
 		if _, isExtra := c.extras[p.Path]; isExtra {
+			// Extras live outside filedir (they are few), so stat them directly
+			// to detect missing/replaced.
 			np, err := packs.FromPath(p.Path)
 			if err != nil {
 				c.markUnavailableLocked(p.Path)
@@ -106,41 +116,34 @@ func (c *Client) reconcile() error {
 			}
 			continue
 		}
-		d, ok := diskByPath[p.Path]
-		if !ok {
+		// Scanned pack under filedir: presence is all the walk can tell cheaply.
+		if present[p.Path] {
+			delete(c.unavailable, p.Path)
+		} else {
 			c.markUnavailableLocked(p.Path)
-			continue
-		}
-		delete(c.unavailable, p.Path)
-		if changed(d, *p) {
-			p.Size, p.ModTime, p.Dev, p.Ino = d.Size, d.ModTime, d.Dev, d.Ino
-			verify = append(verify, *p)
 		}
 	}
 
-	// 2. Append new files (excluded paths stay excluded).
-	seen := make(map[string]bool, len(existing))
-	maxNum := 0
-	for _, p := range existing {
-		seen[p.Path] = true
-		if p.Number > maxNum {
-			maxNum = p.Number
-		}
-	}
 	next := maxNum + 1
-	for _, d := range disk {
-		if seen[d.Path] || c.excluded[d.Path] {
+	for _, path := range names {
+		if seen[path] || c.excluded[path] {
 			continue
 		}
-		d.Number = next
+		np, err := packs.FromPath(path)
+		if err != nil {
+			continue // disappeared between walk and stat, or non-regular
+		}
+		if np.Size < c.cfg.AddDirMinSize {
+			continue
+		}
+		np.Number = next
 		next++
-		d.Desc = c.descs[d.Path]
-		d.Gets = c.gets[d.Path]
-		existing = append(existing, d)
-		verify = append(verify, d)
+		np.Desc = c.descs[path]
+		np.Gets = c.gets[path]
+		existing = append(existing, np)
+		verify = append(verify, np)
 	}
 
-	// 3. Dedup across the full merged list.
 	existing = dedupByName(existing)
 	if c.cfg.NoDuplicateFiles {
 		existing = dedupByInode(existing)

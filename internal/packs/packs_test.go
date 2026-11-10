@@ -242,6 +242,42 @@ func TestVerifyCRC32AgainstRealFile(t *testing.T) {
 	}
 }
 
+func TestWalkNamesRecursive(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "b"), 0o700)
+	os.MkdirAll(filepath.Join(dir, "a"), 0o700)
+	writeFile(t, dir, "root.bin", []byte("r"))
+	writeFile(t, filepath.Join(dir, "b"), "two.bin", []byte("2"))
+	writeFile(t, filepath.Join(dir, "a"), "one.txt", []byte("1"))
+
+	names, err := WalkNames(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		filepath.Join(dir, "a", "one.txt"),
+		filepath.Join(dir, "b", "two.bin"),
+		filepath.Join(dir, "root.bin"),
+	}
+	if len(names) != len(want) {
+		t.Fatalf("names = %v, want %v", names, want)
+	}
+	for i := range want {
+		if names[i] != want[i] {
+			t.Fatalf("names[%d] = %q, want %q", i, names[i], want[i])
+		}
+	}
+
+	// Glob filters apply to base names.
+	names, err = WalkNames(dir, WithMatch("*.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 2 {
+		t.Fatalf("match *.bin = %v, want 2 entries", names)
+	}
+}
+
 func names(pl []Pack) []string {
 	out := make([]string, len(pl))
 	for i := range pl {

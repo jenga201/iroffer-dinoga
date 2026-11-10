@@ -188,10 +188,12 @@ func (c *Client) Run(ctx context.Context) error {
 		log.Printf("web: %v", err)
 	}
 	c.loadState()
-	if !c.hasAuthoritativeList() {
-		if err := c.scan(); err != nil {
-			log.Printf("initial scan of %s: %v", c.cfg.FileDir, err)
+	if c.hasAuthoritativeList() {
+		if err := c.reconcile(); err != nil {
+			log.Printf("startup reconcile of %s: %v", c.cfg.FileDir, err)
 		}
+	} else if err := c.scan(); err != nil {
+		log.Printf("initial scan of %s: %v", c.cfg.FileDir, err)
 	}
 	if c.cfg.AutoAdd > 0 {
 		go c.rescanLoop(ctx, time.Duration(c.cfg.AutoAdd)*time.Second)
@@ -846,10 +848,10 @@ func (c *Client) scan() error {
 }
 
 // scanOptions builds the packs.Scan option list from the configured filters
-// (adddir_exclude/match, adddir_min_size, nat_sort). Duplicate removal happens
-// after merging (see mergeLocked/reconcile), so it also covers runtime extras.
+// (adddir_exclude/match, adddir_min_size, nat_sort). Sub-directories are always
+// scanned. Duplicate removal happens after merging (mergeLocked/reconcile).
 func (c *Client) scanOptions() []packs.Option {
-	var opts []packs.Option
+	opts := []packs.Option{packs.WithRecurse()}
 	if c.cfg.NaturalSort {
 		opts = append(opts, packs.WithNaturalSort())
 	}
