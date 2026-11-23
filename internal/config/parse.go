@@ -206,6 +206,16 @@ func applyFile(c *Config, path string) error {
 			if n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil {
 				c.UploadMinSpace = n * 1024 * 1024
 			}
+		case "cache_dir":
+			c.CacheDir = value
+		case "cache_size":
+			if n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil {
+				c.CacheSize = n * 1024 * 1024
+			}
+		case "cache_prewarm_rate":
+			c.CachePrewarmRate = speedToBytes(value, c.CachePrewarmRate)
+		case "cache_protected_ttl":
+			c.CacheProtectedTTL = atoiOr(value, c.CacheProtectedTTL)
 		case "restrictlist":
 			c.RestrictList = yesNo(value, c.RestrictList)
 		case "restrictsend":

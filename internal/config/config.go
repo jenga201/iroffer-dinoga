@@ -160,6 +160,16 @@ type Config struct {
 	StatusInterval int    // status_time_dcc_chat: status line interval in seconds
 	OldStateFile   string // old_statefile: rolling backup of the previous statefile
 
+	// Warm-cache tier (optional). Warm packs are staged in CacheDir and served
+	// from there instead of re-reading origin storage on every transfer. The
+	// cache is enabled only when CacheDir is set and CacheSize > 0; when it is
+	// off every hook is a no-op. No directive takes a suffixed value — each is a
+	// bare integer in the unit named in its comment.
+	CacheDir          string // cache_dir: directory warm packs are staged in (tmpfs or NVMe path); "" disables the cache
+	CacheSize         int64  // cache_size: cache budget in MiB, stored as bytes (102400 = 100 GiB); 0 disables the cache
+	CachePrewarmRate  int64  // cache_prewarm_rate: background warm rate in KB/s, stored as bytes/s (32768 = 32 MiB/s); 0 warms only on request
+	CacheProtectedTTL int    // cache_protected_ttl: minutes an unpopular protected pack survives before it becomes demotable (360 = 6 hours); 0 never demotes
+
 	// Flood protection: drop a user for AutoIgnoreTime seconds once they send
 	// more than FloodProtectionRate XDCC commands within a short window (0
 	// disables flood protection).
@@ -187,6 +197,8 @@ func base() Config {
 		LogStats:            true,
 		StatusInterval:      120,
 		XDCCEnable:          true,
+		CachePrewarmRate:    32 * 1024 * 1024,
+		CacheProtectedTTL:   360,
 	}
 }
 

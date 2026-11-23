@@ -95,6 +95,18 @@ func Write(w io.Writer, c Config) error {
 	if c.UploadMinSpace > 0 {
 		fmt.Fprintf(&b, "uploadminspace %d\n", c.UploadMinSpace/(1024*1024))
 	}
+	if c.CacheDir != "" {
+		fmt.Fprintf(&b, "cache_dir %s\n", c.CacheDir)
+	}
+	if c.CacheSize > 0 {
+		fmt.Fprintf(&b, "cache_size %d\n", c.CacheSize/(1024*1024))
+	}
+	if c.CachePrewarmRate > 0 {
+		fmt.Fprintf(&b, "cache_prewarm_rate %d\n", c.CachePrewarmRate/1024)
+	}
+	if c.CacheProtectedTTL > 0 {
+		fmt.Fprintf(&b, "cache_protected_ttl %d\n", c.CacheProtectedTTL)
+	}
 	b.WriteString(boolLine("restrictlist", c.RestrictList))
 	b.WriteString(boolLine("restrictsend", c.RestrictSend))
 	b.WriteString(boolLine("need_voice", c.NeedVoice))
@@ -274,6 +286,22 @@ const configHeader = `# dinoga config (generated)
 # xdcc_enable no          disable classic cleartext XDCC/DCC (single-port/VPN)
 # sxdcc_cert <path>       TLS certificate (self-signed generated if missing)
 # sxdcc_key <path>        TLS private key
+
+# --- warm cache (optional) ---
+# cache_dir <dir>         directory warm packs are staged in (a tmpfs mount for
+#                         RAM, or an NVMe/SSD path); empty disables the cache.
+#                         dinoga never mounts it: supply a tmpfs via the compose
+#                         tmpfs: block or an operator mount, and ALWAYS set an
+#                         explicit size= (the kernel default is 50% of host RAM)
+# cache_size <MiB>        cache budget (102400 = 100 GiB); 0 disables the cache.
+#                         Effective budget is the minimum of this, the filesystem
+#                         capacity, and the container memory limit less headroom
+# cache_prewarm_rate <KB/s>  background warm rate (32768 = 32 MiB/s); 0 warms
+#                         only on request. Set it well below the sustained read
+#                         rate of the storage behind filedir, so pre-warm cannot
+#                         suffocate live transfers
+# cache_protected_ttl <min>  minutes an unpopular protected pack survives before
+#                         it becomes demotable (360 = 6 hours); 0 never demotes
 
 # --- admin / web ---
 # adminpass <secret>      admin password (SDCC chat)

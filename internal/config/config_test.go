@@ -442,6 +442,10 @@ tcp_nodelay yes
 tcp_buffer_size 372
 uploadhost *!~me@*.example.com
 uploadminspace 10
+cache_dir /cache
+cache_size 102400
+cache_prewarm_rate 16384
+cache_protected_ttl 90
 restrictlist yes
 restrictsend yes
 need_voice yes
@@ -465,6 +469,10 @@ old_statefile /tmp/state.old.json
 	if len(c.UploadAllow) != 1 || c.UploadAllow[0] != "*!~me@*.example.com" || c.UploadMinSpace != 10*1024*1024 {
 		t.Fatalf("upload = %v minspace %d", c.UploadAllow, c.UploadMinSpace)
 	}
+	if c.CacheDir != "/cache" || c.CacheSize != 102400*1024*1024 ||
+		c.CachePrewarmRate != 16384*1024 || c.CacheProtectedTTL != 90 {
+		t.Fatalf("cache = dir %q size %d rate %d ttl %d", c.CacheDir, c.CacheSize, c.CachePrewarmRate, c.CacheProtectedTTL)
+	}
 	if !c.RestrictList || !c.RestrictSend || !c.NeedVoice || c.NeedLevel != 2 {
 		t.Fatalf("restrict = list %v send %v voice %v level %d", c.RestrictList, c.RestrictSend, c.NeedVoice, c.NeedLevel)
 	}
@@ -485,9 +493,17 @@ func TestEnvParityOverrides(t *testing.T) {
 		"IROFFER_RESTRICTSEND=yes",
 		"IROFFER_NEED_LEVEL=3",
 		"IROFFER_ANNOUNCE_SIZE=yes",
+		"IROFFER_CACHE_DIR=/mnt/cache",
+		"IROFFER_CACHE_SIZE=2048",
+		"IROFFER_CACHE_PREWARM_RATE=1024",
+		"IROFFER_CACHE_PROTECTED_TTL=30",
 	})
 	if !c.TCPNoDelay || c.TCPBufferSize != 256*1024 {
 		t.Fatalf("tcp env = %+v", c)
+	}
+	if c.CacheDir != "/mnt/cache" || c.CacheSize != 2048*1024*1024 ||
+		c.CachePrewarmRate != 1024*1024 || c.CacheProtectedTTL != 30 {
+		t.Fatalf("cache env = dir %q size %d rate %d ttl %d", c.CacheDir, c.CacheSize, c.CachePrewarmRate, c.CacheProtectedTTL)
 	}
 	if len(c.UploadAllow) != 2 || c.UploadAllow[1] != "*!*@b.com" {
 		t.Fatalf("upload env = %v", c.UploadAllow)
@@ -679,5 +695,73 @@ restrictprivlistmsg Ask in #frog
 		if !strings.Contains(out, want) {
 			t.Fatalf("written config missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// The cache must be off unless the operator opts in, and the two tunables that
+// carry non-zero defaults must still round-trip so --print-config shows them.
+func TestCacheDefaultsDisabled(t *testing.T) {
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.CacheDir != "" || c.CacheSize != 0 {
+		t.Fatalf("cache must default to disabled: dir %q size %d", c.CacheDir, c.CacheSize)
+	}
+	if c.CachePrewarmRate != 32*1024*1024 {
+		t.Fatalf("cache_prewarm_rate default = %d, want %d", c.CachePrewarmRate, 32*1024*1024)
+	}
+	if c.CacheProtectedTTL != 360 {
+		t.Fatalf("cache_protected_ttl default = %d, want 360", c.CacheProtectedTTL)
+	}
+	var sb strings.Builder
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	out := sb.String()
+	if strings.Contains(out, "\ncache_dir ") || strings.Contains(out, "\ncache_size ") {
+		t.Fatalf("a disabled cache must not emit cache_dir/cache_size:\n%s", out)
+	}
+	for _, want := range []string{"cache_prewarm_rate 32768", "cache_protected_ttl 360"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("written config missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestWriteCacheRoundtrip(t *testing.T) {
+	path := writeConfig(t, `
+cache_dir /cache
+cache_size 102400
+cache_prewarm_rate 16384
+cache_protected_ttl 90
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	out := sb.String()
+	for _, want := range []string{
+		"cache_dir /cache",
+		"cache_size 102400",
+		"cache_prewarm_rate 16384",
+		"cache_protected_ttl 90",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("written config missing %q:\n%s", want, out)
+		}
+	}
+	// Load(Write(c)) must be equivalent to c (write.go's stated contract).
+	c2, err := Load(writeConfig(t, out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.CacheDir != c.CacheDir || c2.CacheSize != c.CacheSize ||
+		c2.CachePrewarmRate != c.CachePrewarmRate || c2.CacheProtectedTTL != c.CacheProtectedTTL {
+		t.Fatalf("roundtrip = %+v", c2)
 	}
 }

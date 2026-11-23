@@ -270,6 +270,24 @@ func ApplyEnvOverrides(c *Config, environ []string) []string {
 			apply("uploadminspace", v)
 		}
 	}
+	if v, ok := get(env, "cache_dir"); ok && v != "" {
+		c.CacheDir = strings.TrimSpace(v)
+		apply("cache_dir", v)
+	}
+	if v, ok := get(env, "cache_size"); ok && v != "" {
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+			c.CacheSize = n * 1024 * 1024
+			apply("cache_size", v)
+		}
+	}
+	if v, ok := get(env, "cache_prewarm_rate"); ok && v != "" {
+		c.CachePrewarmRate = speedToBytes(v, c.CachePrewarmRate)
+		apply("cache_prewarm_rate", v)
+	}
+	if v, ok := get(env, "cache_protected_ttl"); ok && v != "" {
+		c.CacheProtectedTTL = atoiOr(v, c.CacheProtectedTTL)
+		apply("cache_protected_ttl", v)
+	}
 	if v, ok := get(env, "restrictlist"); ok && v != "" {
 		c.RestrictList = yesNo(v, c.RestrictList)
 		apply("restrictlist", v)
