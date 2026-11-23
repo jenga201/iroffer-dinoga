@@ -19,11 +19,11 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/jenga201/dinoga/internal/acl"
 	"github.com/jenga201/dinoga/internal/admin"
+	"github.com/jenga201/dinoga/internal/cache"
 	"github.com/jenga201/dinoga/internal/config"
 	"github.com/jenga201/dinoga/internal/dcc"
 	"github.com/jenga201/dinoga/internal/logging"
@@ -1220,13 +1220,14 @@ func (c *Client) PacklistFile() (packs.Pack, bool) {
 }
 
 // diskFreeBytes returns the free disk space (bytes) available on the filesystem
-// containing dir. Linux-only (syscall.Statfs); the bot only builds for Linux.
+// containing dir. Delegates to cache.Stat so the tree has a single statfs
+// implementation. Linux-only, as the whole bot is.
 func diskFreeBytes(dir string) (int64, error) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(dir, &st); err != nil {
+	info, err := cache.Stat(dir)
+	if err != nil {
 		return 0, err
 	}
-	return int64(st.Bavail) * int64(st.Bsize), nil
+	return info.AvailBytes, nil
 }
 
 func (c *Client) receiveUpload(from, filename, ip string, port int) {
