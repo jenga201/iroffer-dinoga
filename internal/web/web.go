@@ -181,8 +181,10 @@ func (h *handler) servePacklistTxt(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "%s\n", line)
 		}
 	}
-	for _, p := range h.packs() {
-		fmt.Fprintf(w, "#%d %dx [%s] %s\n", p.Number, p.Gets, packs.SizeString(p.Size), p.DisplayName())
+	list := h.packs()
+	left, gets := packs.PacklistWidths(list)
+	for _, p := range list {
+		fmt.Fprintf(w, "#%-*d %*dx [%s] %s\n", left, p.Number, gets, p.Gets, packs.SizeString(p.Size), p.DisplayName())
 	}
 	if h.cfg.Footer != nil {
 		fmt.Fprintf(w, "%s\n", h.cfg.Footer())

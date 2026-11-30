@@ -69,7 +69,7 @@ statefile /home/dinoga/state.json
 	}
 
 	n := c.Networks[0]
-	if n.Server != "irc.example.net" || n.Port != 7000 || !n.SSL || n.Nick != "testbot" || n.Channel != "#test" {
+	if n.Server != "irc.example.net" || n.Port != 7000 || !n.SSL || n.Nick != "testbot" || n.PrimaryChannel().Name != "#test" {
 		t.Fatalf("network = %+v", n)
 	}
 	if c.DCCIP != "2.31.76.192" || c.PortStart != 30000 || c.PortLimit != 30010 || !c.PassiveDCC {
@@ -460,7 +460,8 @@ old_statefile /tmp/state.old.json
 		t.Fatal(err)
 	}
 	n := c.Networks[0]
-	if !n.NoAnnounce || n.Key != "secret" || n.Channel != "#frog" {
+	pc := n.PrimaryChannel()
+	if !pc.NoAnnounce || pc.Key != "secret" || pc.Name != "#frog" {
 		t.Fatalf("network = %+v", n)
 	}
 	if !c.TCPNoDelay || c.TCPBufferSize != 372*1024 {
@@ -557,7 +558,7 @@ func TestEnvNetworkOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := c2.Networks[0]
-	if n.Name != "rizon" || n.Nick != "dinoga-vpn" || n.Channel != "#frog" || !n.SSL {
+	if n.Name != "rizon" || n.Nick != "dinoga-vpn" || n.PrimaryChannel().Name != "#frog" || !n.SSL {
 		t.Fatalf("network override = %+v", n)
 	}
 	if c2.Nick != "dinoga-vpn" || c2.XDCCEnable {
@@ -580,6 +581,87 @@ func TestEnvAnnounceFlood(t *testing.T) {
 	})
 	if !c.AutoAddAnn || c.FloodProtectionRate != 4 || c.AutoIgnoreTime != 20 {
 		t.Fatalf("announce/flood env = %+v", c)
+	}
+}
+
+func TestLoadMultipleChannels(t *testing.T) {
+	path := writeConfig(t, `
+network rizon4 {
+  server irc.rizon.net
+  user_nick bot
+  channel #nibl
+  channel #subsplease -noannounce
+}
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := c.Networks[0]
+	if n.Name != "rizon4" {
+		t.Fatalf("network name = %q, want rizon4", n.Name)
+	}
+	if len(n.Channels) != 2 {
+		t.Fatalf("channels = %d, want 2: %+v", len(n.Channels), n.Channels)
+	}
+	if n.Channels[0].Name != "#nibl" || n.Channels[0].NoAnnounce {
+		t.Fatalf("channel[0] = %+v", n.Channels[0])
+	}
+	if n.Channels[1].Name != "#subsplease" || !n.Channels[1].NoAnnounce {
+		t.Fatalf("channel[1] = %+v", n.Channels[1])
+	}
+
+	// Round-trip preserves every channel.
+	var sb strings.Builder
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	c2, err := Load(writeConfig(t, sb.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c2.Networks[0].Channels) != 2 || c2.Networks[0].Name != "rizon4" {
+		t.Fatalf("roundtrip channels = %+v", c2.Networks[0])
+	}
+}
+
+func TestEnvNetworkMultiChannel(t *testing.T) {
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ApplyEnvOverrides(&c, []string{
+		"IROFFER_NETWORK_COUNT=1",
+		"IROFFER_NETWORK_1_SERVER=irc.rizon.net 6667",
+		"IROFFER_NETWORK_1_USER_NICK=bot",
+		"IROFFER_NETWORK_1_CHANNEL=#nibl;;#subsplease -noannounce",
+	})
+	n := c.Networks[0]
+	if len(n.Channels) != 2 || n.Channels[0].Name != "#nibl" || !n.Channels[1].NoAnnounce {
+		t.Fatalf("env multi-channel = %+v", n.Channels)
+	}
+}
+
+func TestControlPortWriteOmitsDefault(t *testing.T) {
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(sb.String(), "\ncontrol_port ") {
+		t.Fatalf("unset control_port must not be written:\n%s", sb.String())
+	}
+
+	c.ControlPort = 31234
+	sb.Reset()
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sb.String(), "\ncontrol_port 31234\n") {
+		t.Fatalf("explicit control_port not written:\n%s", sb.String())
 	}
 }
 

@@ -2,6 +2,7 @@ package dcc
 
 import (
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -34,6 +35,18 @@ func TestBuildPassiveDCCSend(t *testing.T) {
 	want := "\x01DCC SEND a.bin 35605696 0 28 7\x01"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestBuildDCCSendQuotesSpaces(t *testing.T) {
+	name := "Bleach - Thousand-Year Blood War - 025 - The Master.mkv"
+	got := BuildDCCSend(name, 35605696, 30100, 28)
+	want := "\x01DCC SEND \"Bleach - Thousand-Year Blood War - 025 - The Master.mkv\" 35605696 30100 28\x01"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if p := BuildPassiveDCCSend(name, 35605696, 28, 7); !strings.Contains(p, `"`+name+`"`) {
+		t.Fatalf("passive send did not quote filename: %q", p)
 	}
 }
 

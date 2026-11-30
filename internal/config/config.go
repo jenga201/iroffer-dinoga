@@ -11,24 +11,49 @@ import (
 	"strings"
 )
 
+// Channel is one joined channel on a network (`channel <name> [-key <k>]
+// [-noannounce]` in the config file).
+type Channel struct {
+	Name       string
+	Key        string
+	NoAnnounce bool // silences headline/periodic/autoaddann for this channel
+}
+
 // Network is one IRC server connection (an iroffer "network block").
 type Network struct {
-	Name    string
-	Server  string
-	Port    int
-	SSL     bool
-	Nick    string
-	Channel string
-	Key     string
+	Name     string // `network <name> {` label (optional)
+	Server   string
+	Port     int
+	SSL      bool
+	Nick     string
+	Channels []Channel
 
 	// SASL (IRCv3) authentication. SASL is enabled when SASLPass is non-empty;
 	// SASLUser defaults to Nick when empty (the common NickServ case).
 	SASLUser string
 	SASLPass string
+}
 
-	// NoAnnounce silences this channel's announcements (headline/periodic/
-	// autoaddann). It is the `channel #chan -noannounce` flag.
-	NoAnnounce bool
+// PrimaryChannel returns the first joined channel, or a zero Channel when none
+// is configured. The single-network mirror fields (Config.Channel/ChannelKey)
+// follow this channel.
+func (n Network) PrimaryChannel() Channel {
+	if len(n.Channels) == 0 {
+		return Channel{}
+	}
+	return n.Channels[0]
+}
+
+// HasChannel reports whether name (case-insensitive) is one of n's joined
+// channels. A leading ":" (IRC reply prefix) is tolerated.
+func (n Network) HasChannel(name string) bool {
+	name = strings.TrimPrefix(name, ":")
+	for _, ch := range n.Channels {
+		if strings.EqualFold(ch.Name, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // Config is the runtime configuration for the bot. The Server/Port/SSL/Nick/
@@ -237,12 +262,15 @@ func ensureNetworks(c Config) Config {
 	if len(c.Networks) == 0 {
 		c.Networks = []Network{{
 			Server: c.Server, Port: c.Port, SSL: c.SSL,
-			Nick: c.Nick, Channel: c.Channel, Key: c.ChannelKey,
+			Nick:     c.Nick,
+			Channels: []Channel{{Name: c.Channel, Key: c.ChannelKey}},
 		}}
 	}
 	n := c.Networks[0]
 	c.Server, c.Port, c.SSL = n.Server, n.Port, n.SSL
-	c.Nick, c.Channel, c.ChannelKey = n.Nick, n.Channel, n.Key
+	c.Nick = n.Nick
+	pc := n.PrimaryChannel()
+	c.Channel, c.ChannelKey = pc.Name, pc.Key
 	return c
 }
 

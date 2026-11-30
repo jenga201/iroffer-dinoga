@@ -58,15 +58,17 @@ func (c *Client) exportPacklist() {
 }
 
 // writePackListText renders the legacy iroffer packlist text: header lines,
-// one "#N <gets>x [<size>] <name>" line per pack, then the totals footer.
+// one "#N <gets>x [<size>] <name>" line per pack (with dinoex's column
+// alignment), then the totals footer.
 func writePackListText(path string, header []string, footer string, pl []packs.Pack) error {
 	var sb strings.Builder
 	for _, h := range header {
 		sb.WriteString(h)
 		sb.WriteByte('\n')
 	}
+	left, gets := packs.PacklistWidths(pl)
 	for _, p := range pl {
-		fmt.Fprintf(&sb, "#%d %dx [%s] %s\n", p.Number, p.Gets, packs.SizeString(p.Size), p.DisplayName())
+		fmt.Fprintf(&sb, "#%-*d %*dx [%s] %s\n", left, p.Number, gets, p.Gets, packs.SizeString(p.Size), p.DisplayName())
 	}
 	sb.WriteString(footer)
 	sb.WriteByte('\n')

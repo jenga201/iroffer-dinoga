@@ -379,7 +379,10 @@ func applyNetworkOverrides(c *Config, env map[string]string) []string {
 			set("user_nick", v)
 		}
 		if v, ok := env[pre+"CHANNEL"]; ok {
-			nets[i].Channel, nets[i].Key, nets[i].NoAnnounce = splitChannelSpec(v)
+			for _, spec := range splitMulti(v) {
+				ch, k, na := splitChannelSpec(spec)
+				nets[i].Channels = append(nets[i].Channels, Channel{Name: ch, Key: k, NoAnnounce: na})
+			}
 			set("channel", v)
 		}
 		if v, ok := netVar(env, pre, "SASL_USERNAME", "SASL_USER"); ok {

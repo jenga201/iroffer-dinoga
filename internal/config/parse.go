@@ -37,7 +37,11 @@ func applyFile(c *Config, path string) error {
 			continue
 		}
 		if strings.HasPrefix(strings.ToLower(line), "network") && strings.HasSuffix(line, "{") {
-			nets = append(nets, Network{Port: 6667})
+			name := ""
+			if f := strings.Fields(line); len(f) >= 2 && f[1] != "{" {
+				name = f[1]
+			}
+			nets = append(nets, Network{Name: name, Port: 6667})
 			cur = &nets[len(nets)-1]
 			continue
 		}
@@ -70,7 +74,7 @@ func applyFile(c *Config, path string) error {
 		case "channel":
 			ch, k, na := splitChannelSpec(value)
 			if cur != nil {
-				cur.Channel, cur.Key, cur.NoAnnounce = ch, k, na
+				cur.Channels = append(cur.Channels, Channel{Name: ch, Key: k, NoAnnounce: na})
 			} else {
 				c.Channel, c.ChannelKey = ch, k
 			}

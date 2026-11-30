@@ -177,8 +177,13 @@ func New(cfg config.Config, logger *logging.Logger) *Client {
 }
 
 // Run starts the shared services and one connection goroutine per network,
-// blocking until ctx is cancelled.
+// blocking until ctx is cancelled. The packlist is loaded from the statefile
+// first, networks connect immediately, and the disk scan/reconcile runs in the
+// background so a restart with a valid statefile serves without waiting on the
+// filedir walk.
 func (c *Client) Run(ctx context.Context) error {
+	c.loadState()
+
 	c.startWorkers()
 
 	if c.cfg.AutoCRCCheck || c.cfg.VerboseCRC32 {
@@ -192,17 +197,6 @@ func (c *Client) Run(ctx context.Context) error {
 	if err := c.startWeb(); err != nil {
 		log.Printf("web: %v", err)
 	}
-	c.loadState()
-	if c.hasAuthoritativeList() {
-		if err := c.reconcile(); err != nil {
-			log.Printf("startup reconcile of %s: %v", c.cfg.FileDir, err)
-		}
-	} else if err := c.scan(); err != nil {
-		log.Printf("initial scan of %s: %v", c.cfg.FileDir, err)
-	}
-	if c.cfg.AutoAdd > 0 {
-		go c.rescanLoop(ctx, time.Duration(c.cfg.AutoAdd)*time.Second)
-	}
 
 	for i, net := range c.cfg.Networks {
 		nc := &netConn{c: c, net: net, idx: i, modes: newChannelModes()}
@@ -214,8 +208,29 @@ func (c *Client) Run(ctx context.Context) error {
 		go c.statsLoop(ctx)
 	}
 
+	go c.startupReconcile(ctx)
+
 	<-ctx.Done()
 	return nil
+}
+
+// startupReconcile runs the first disk scan (no statefile) or an incremental
+// reconcile (valid statefile), then starts the autoadd_time rescan loop. It is
+// deliberately off the startup path: networks connect and serve before it runs.
+func (c *Client) startupReconcile(ctx context.Context) {
+	start := time.Now()
+	if c.hasAuthoritativeList() {
+		if err := c.reconcile(); err != nil {
+			log.Printf("startup reconcile of %s: %v", c.cfg.FileDir, err)
+		}
+	} else if err := c.scan(); err != nil {
+		log.Printf("initial scan of %s: %v", c.cfg.FileDir, err)
+	}
+	log.Printf("scan: %s reconciled in %v (%d packs)", c.cfg.FileDir, time.Since(start), len(c.Packlist()))
+
+	if c.cfg.AutoAdd > 0 {
+		c.rescanLoop(ctx, time.Duration(c.cfg.AutoAdd)*time.Second)
+	}
 }
 
 // statusInterval returns the status/logstats tick interval (status_time_dcc_chat,
@@ -278,7 +293,7 @@ func (nc *netConn) writef(format string, args ...any) {
 }
 
 func (nc *netConn) run(ctx context.Context) {
-	if nc.c.cfg.PeriodicMsg != "" && nc.c.cfg.PeriodicInterval > 0 && !nc.net.NoAnnounce {
+	if nc.c.cfg.PeriodicMsg != "" && nc.c.cfg.PeriodicInterval > 0 {
 		go nc.periodicLoop(ctx, time.Duration(nc.c.cfg.PeriodicInterval)*time.Second)
 	}
 
@@ -422,30 +437,32 @@ func (nc *netConn) handle(line string) {
 	case "MODE":
 		nc.modes.applyMode(args)
 	case "JOIN":
-		if ch := strings.TrimPrefix(strings.TrimSpace(args), ":"); strings.EqualFold(ch, nc.net.Channel) {
+		if ch := strings.TrimPrefix(strings.TrimSpace(args), ":"); nc.net.HasChannel(ch) {
 			nc.modes.add(nick(sender))
 		}
 	case "PART":
-		if f := strings.Fields(args); len(f) >= 1 && strings.EqualFold(strings.TrimPrefix(f[0], ":"), nc.net.Channel) {
+		if f := strings.Fields(args); len(f) >= 1 && nc.net.HasChannel(f[0]) {
 			nc.modes.remove(nick(sender))
 		}
 	case "QUIT":
 		nc.modes.remove(nick(sender))
 	case "KICK":
-		if f := strings.Fields(args); len(f) >= 2 && strings.EqualFold(strings.TrimPrefix(f[0], ":"), nc.net.Channel) {
+		if f := strings.Fields(args); len(f) >= 2 && nc.net.HasChannel(f[0]) {
 			nc.modes.remove(f[1])
 		}
 	}
 }
 
 func (nc *netConn) join() {
-	if nc.net.Key == "" {
-		nc.writef("JOIN %s", nc.net.Channel)
-	} else {
-		nc.writef("JOIN %s %s", nc.net.Channel, nc.net.Key)
-	}
-	if h := nc.c.cfg.Headline; h != "" && !nc.net.NoAnnounce {
-		nc.writef("PRIVMSG %s :%s", nc.net.Channel, h)
+	for _, ch := range nc.net.Channels {
+		if ch.Key != "" {
+			nc.writef("JOIN %s %s", ch.Name, ch.Key)
+		} else {
+			nc.writef("JOIN %s", ch.Name)
+		}
+		if h := nc.c.cfg.Headline; h != "" && !ch.NoAnnounce {
+			nc.writef("PRIVMSG %s :%s", ch.Name, h)
+		}
 	}
 }
 
@@ -591,7 +608,12 @@ func (nc *netConn) periodicLoop(ctx context.Context, d time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			nc.writef("PRIVMSG %s :%s", nc.net.Channel, nc.c.cfg.PeriodicMsg)
+			for _, ch := range nc.net.Channels {
+				if ch.NoAnnounce {
+					continue
+				}
+				nc.writef("PRIVMSG %s :%s", ch.Name, nc.c.cfg.PeriodicMsg)
+			}
 		}
 	}
 }
@@ -822,6 +844,7 @@ func (nc *netConn) Checksums() (bool, bool) {
 // --- shared state ---
 
 func (c *Client) scan() error {
+	log.Printf("scan: indexing %s ...", c.cfg.FileDir)
 	pl, err := packs.Scan(c.cfg.FileDir, c.scanOptions()...)
 	if err != nil {
 		return err
@@ -847,7 +870,7 @@ func (c *Client) scan() error {
 // (adddir_exclude/match, adddir_min_size, nat_sort). Sub-directories are always
 // scanned. Duplicate removal happens after merging (mergeLocked/reconcile).
 func (c *Client) scanOptions() []packs.Option {
-	opts := []packs.Option{packs.WithRecurse()}
+	opts := []packs.Option{packs.WithRecurse(), packs.WithProgress(c.logScanProgress())}
 	if c.cfg.NaturalSort {
 		opts = append(opts, packs.WithNaturalSort())
 	}
@@ -861,6 +884,21 @@ func (c *Client) scanOptions() []packs.Option {
 		opts = append(opts, packs.WithMinSize(c.cfg.AddDirMinSize))
 	}
 	return opts
+}
+
+// logScanProgress returns a throttled progress callback that logs the running
+// directory/file count during a walk, at most once per 5 seconds, so a long
+// scan of /data gives feedback instead of appearing to hang.
+func (c *Client) logScanProgress() func(dirs, files int) {
+	var last time.Time
+	return func(dirs, files int) {
+		now := time.Now()
+		if now.Sub(last) < 5*time.Second {
+			return
+		}
+		last = now
+		log.Printf("scan: %s ... %d dirs, %d files", c.cfg.FileDir, dirs, files)
+	}
 }
 
 func (c *Client) rescanLoop(ctx context.Context, d time.Duration) {
@@ -1374,13 +1412,21 @@ func (c *Client) startSXDCC() error {
 	if err != nil {
 		return err
 	}
-	port := c.cfg.ControlPort
-	if port <= 0 {
-		port = c.cfg.PortStart
-	}
-	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
-	if err != nil {
-		return err
+	var (
+		ln   net.Listener
+		port int
+	)
+	if c.cfg.ControlPort > 0 {
+		port = c.cfg.ControlPort
+		if ln, err = net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port)); err != nil {
+			return err
+		}
+	} else {
+		// No explicit control_port: select the first free tcprange port, the
+		// same way dinoex does. DCC transfers then bind the next free ports.
+		if ln, port, err = dcc.Listen(c.cfg.PortStart, c.cfg.PortLimit); err != nil {
+			return err
+		}
 	}
 	c.sxdcc = s
 	s.SetControlPort(port)

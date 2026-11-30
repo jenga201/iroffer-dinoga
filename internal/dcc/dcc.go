@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -67,14 +68,24 @@ func ConfigureTCP(conn net.Conn, cfg TCPConfig) {
 
 // BuildDCCSend returns the CTCP payload for an active DCC SEND (bot listens).
 func BuildDCCSend(filename string, ipInt uint32, port int, size int64) string {
-	return fmt.Sprintf("\x01DCC SEND %s %d %d %d\x01", filename, ipInt, port, size)
+	return fmt.Sprintf("\x01DCC SEND %s %d %d %d\x01", sendName(filename), ipInt, port, size)
 }
 
 // BuildPassiveDCCSend returns the CTCP payload for a passive DCC SEND. The
 // explicit zero port signals reverse DCC: the downloader replies with a
 // reverse DCC SEND carrying its own address, and the bot connects out.
 func BuildPassiveDCCSend(filename string, ipInt uint32, size int64, token int) string {
-	return fmt.Sprintf("\x01DCC SEND %s %d 0 %d %d\x01", filename, ipInt, size, token)
+	return fmt.Sprintf("\x01DCC SEND %s %d 0 %d %d\x01", sendName(filename), ipInt, size, token)
+}
+
+// sendName returns the filename as it must appear in a DCC SEND CTCP: wrapped
+// in double quotes when it contains whitespace, matching iroffer's getsendname
+// so IRC clients parse the full name instead of truncating at the first space.
+func sendName(filename string) string {
+	if strings.ContainsAny(filename, " \t") {
+		return `"` + filename + `"`
+	}
+	return filename
 }
 
 // BuildDCCAccept returns the CTCP reply accepting a DCC RESUME.

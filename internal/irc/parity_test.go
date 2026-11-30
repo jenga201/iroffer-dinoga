@@ -13,7 +13,7 @@ import (
 func gateNC(cfg config.Config) *netConn {
 	return &netConn{
 		c:     &Client{cfg: cfg, resume: map[string]int64{}},
-		net:   config.Network{Channel: "#frog"},
+		net:   config.Network{Channels: []config.Channel{{Name: "#frog"}}},
 		modes: newChannelModes(),
 	}
 }

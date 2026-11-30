@@ -24,19 +24,21 @@ func (c *Client) addNet(nc *netConn) {
 	c.netMu.Unlock()
 }
 
-// broadcast sends msg to every registered network's channel (skipping channels
-// marked -noannounce). It is safe to call before a network connects: writef
-// no-ops while its connection is nil.
+// broadcast sends msg to every registered network's announceable channel
+// (skipping channels marked -noannounce). It is safe to call before a network
+// connects: writef no-ops while its connection is nil.
 func (c *Client) broadcast(msg string) {
 	c.netMu.Lock()
 	nets := make([]*netConn, len(c.nets))
 	copy(nets, c.nets)
 	c.netMu.Unlock()
 	for _, nc := range nets {
-		if nc.net.NoAnnounce {
-			continue
+		for _, ch := range nc.net.Channels {
+			if ch.NoAnnounce {
+				continue
+			}
+			nc.writef("PRIVMSG %s :%s", ch.Name, msg)
 		}
-		nc.writef("PRIVMSG %s :%s", nc.net.Channel, msg)
 	}
 }
 

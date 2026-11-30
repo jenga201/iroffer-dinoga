@@ -357,3 +357,23 @@ func TestFromPath(t *testing.T) {
 		t.Fatal("FromPath should error for a directory")
 	}
 }
+
+func TestPacklistWidths(t *testing.T) {
+	// 123 packs (3 digits) and a max gets of 11 (2 digits) → the dinoex
+	// example "#123  11x" alignment.
+	pl := make([]Pack, 123)
+	for i := range pl {
+		pl[i] = Pack{Number: i + 1, Gets: int64(i % 12)}
+	}
+	pl[0].Gets = 11
+	left, gets := PacklistWidths(pl)
+	if left != 3 || gets != 2 {
+		t.Fatalf("widths = (%d,%d), want (3,2)", left, gets)
+	}
+
+	// Empty list defaults to width 1 for both columns.
+	left, gets = PacklistWidths(nil)
+	if left != 1 || gets != 1 {
+		t.Fatalf("empty widths = (%d,%d), want (1,1)", left, gets)
+	}
+}

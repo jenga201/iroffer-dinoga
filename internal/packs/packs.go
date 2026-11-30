@@ -63,6 +63,7 @@ type options struct {
 	naturalSort bool
 	dedup       bool
 	hashes      bool
+	progress    func(dirs, files int) // called as the walk advances (may be nil)
 }
 
 // WithRecurse descends into subdirectories recursively.
@@ -106,6 +107,13 @@ func WithHashes() Option {
 	return func(o *options) { o.hashes = true }
 }
 
+// WithProgress registers a callback invoked as the walk advances, with the
+// directories and files seen so far. It is called on the walking goroutine and
+// must be cheap (throttle in the caller).
+func WithProgress(fn func(dirs, files int)) Option {
+	return func(o *options) { o.progress = fn }
+}
+
 // Scan lists the regular files under dir and numbers them consecutively.
 // The default scan is O(number of files) and never reads file contents:
 // MD5/CRC32 are only computed when explicitly requested. opts may be passed
@@ -119,11 +127,16 @@ func Scan(dir string, opts ...Option) ([]Pack, error) {
 
 	var out []Pack
 	if o.recurse {
+		var dirs, files int
 		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if d.IsDir() {
+				dirs++
+				if o.progress != nil {
+					o.progress(dirs, files)
+				}
 				return nil
 			}
 			info, err := d.Info()
@@ -134,6 +147,10 @@ func Scan(dir string, opts ...Option) ([]Pack, error) {
 				return nil
 			}
 			out = append(out, newPack(p, d.Name(), info))
+			files++
+			if o.progress != nil {
+				o.progress(dirs, files)
+			}
 			return nil
 		})
 		if err != nil {
@@ -236,14 +253,19 @@ func WalkCensus(root string, opts ...Option) ([]string, map[string]int64, error)
 
 	var files []string
 	dirTimes := map[string]int64{}
+	var dirs int
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
+			dirs++
 			info, err := d.Info()
 			if err == nil {
 				dirTimes[p] = info.ModTime().UnixNano()
+			}
+			if o.progress != nil {
+				o.progress(dirs, len(files))
 			}
 			return nil
 		}
@@ -255,6 +277,9 @@ func WalkCensus(root string, opts ...Option) ([]string, map[string]int64, error)
 			return nil
 		}
 		files = append(files, p)
+		if o.progress != nil {
+			o.progress(dirs, len(files))
+		}
 		return nil
 	})
 	if err != nil {
@@ -423,6 +448,38 @@ func (p Pack) DisplayName() string {
 		return p.Desc
 	}
 	return p.Name
+}
+
+// PacklistWidths returns the dinoex pack-list column widths: left is the number
+// of digits in the total pack count (the pack-number field width, capped at 5)
+// and gets is the number of digits in the largest gets count (the hit-count
+// field width). Together they reproduce iroffer's `#%-*u %*ux` alignment.
+func PacklistWidths(pl []Pack) (left, gets int) {
+	left = digitCount(int64(len(pl)))
+	var maxGets int64
+	for _, p := range pl {
+		if p.Gets > maxGets {
+			maxGets = p.Gets
+		}
+	}
+	return left, digitCount(maxGets)
+}
+
+// digitCount matches dinoex's a_xdl_len (1..5), saturating at 5 for very large
+// pack lists.
+func digitCount(n int64) int {
+	switch {
+	case n < 10:
+		return 1
+	case n < 100:
+		return 2
+	case n < 1000:
+		return 3
+	case n < 10000:
+		return 4
+	default:
+		return 5
+	}
 }
 
 // SizeString renders a byte count in iroffer's sizestr style: "<1k", integer

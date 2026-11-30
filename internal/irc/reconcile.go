@@ -80,6 +80,7 @@ func dedupByInode(pl []packs.Pack) []packs.Pack {
 // does not change its directory mtime) is detected by auto_crc_check / at send
 // time instead.
 func (c *Client) reconcile() error {
+	log.Printf("scan: reconciling %s ...", c.cfg.FileDir)
 	names, dirTimes, err := packs.WalkCensus(c.cfg.FileDir, c.scanOptions()...)
 	if err != nil {
 		return err
@@ -131,9 +132,10 @@ func (c *Client) reconcile() error {
 		parent := filepath.Dir(p.Path)
 		prevMT, hadPrev := c.dirs[parent]
 		curMT, hasCur := dirTimes[parent]
-		// Only a directory with a prior baseline whose mtime changed triggers a
-		// re-stat; the first reconcile after import/upgrade just seeds dirTimes.
-		if hadPrev && hasCur && prevMT != curMT {
+		// Re-stat when (a) a directory with a prior baseline changed mtime, or
+		// (b) the pack was imported from a legacy iroffer state without a
+		// stat identity (Size=Dev=Ino=0), so its size is filled in once.
+		if (hadPrev && hasCur && prevMT != curMT) || (p.Dev == 0 && p.Ino == 0 && p.Size == 0) {
 			np, err := packs.FromPath(p.Path)
 			if err == nil && changed(np, *p) {
 				p.Size, p.ModTime, p.Dev, p.Ino = np.Size, np.ModTime, np.Dev, np.Ino

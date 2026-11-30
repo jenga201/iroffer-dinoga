@@ -40,7 +40,7 @@ func TestBroadcast(t *testing.T) {
 	defer client.Close()
 
 	c := New(config.Config{Channel: "#frog"}, nil)
-	nc := &netConn{c: c, net: config.Network{Channel: "#frog"}, conn: server}
+	nc := &netConn{c: c, net: config.Network{Channels: []config.Channel{{Name: "#frog"}}}, conn: server}
 	c.addNet(nc)
 
 	go c.broadcast("hello there")
