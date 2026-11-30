@@ -27,6 +27,15 @@ type Config struct {
 	// Footer, when non-nil, supplies the totals footer line (e.g. "Total
 	// Offered ... Total Transferred ..."), emitted below the pack list.
 	Footer func() string
+	// Stats, when non-nil, supplies label/value rows (weblist_info) rendered
+	// above the pack table on the index page.
+	Stats func() []StatsRow
+}
+
+// StatsRow is one label/value statistic rendered on the web packlist page.
+type StatsRow struct {
+	Label string
+	Value string
 }
 
 // ParseCIDRs parses CIDR strings into []*net.IPNet. A bare IP address (no "/")
@@ -65,6 +74,7 @@ type handler struct {
 
 type listView struct {
 	Query string
+	Stats []StatsRow
 	Packs []packView
 }
 
@@ -163,6 +173,9 @@ func (h *handler) renderList(w http.ResponseWriter, q string) {
 	data := listView{
 		Query: q,
 		Packs: make([]packView, 0, len(list)),
+	}
+	if h.cfg.Stats != nil {
+		data.Stats = h.cfg.Stats()
 	}
 	for _, p := range list {
 		data.Packs = append(data.Packs, packView{Number: p.Number, Name: p.Name, Size: p.Size})
@@ -279,6 +292,10 @@ const packsHTML = `<!DOCTYPE html>
 <body>
 <h1>Pack list</h1>
 {{if .Query}}<p>Filter: {{.Query}}</p>{{end}}
+{{if .Stats}}<table>
+{{range .Stats}}<tr><td>{{.Label}}</td><td>{{.Value}}</td></tr>{{end}}
+</table>
+{{end}}
 <table>
 <thead><tr><th>#</th><th>Size</th><th>Name</th></tr></thead>
 <tbody>

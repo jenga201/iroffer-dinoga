@@ -19,6 +19,13 @@ type Channel struct {
 	NoAnnounce bool // silences headline/periodic/autoaddann for this channel
 }
 
+// WebListInfo is one `weblist_info <key> "<label>"` directive: a statistic the
+// web packlist page renders as a label/value pair.
+type WebListInfo struct {
+	Key   string // uptime | cap | daily | weekly | monthly
+	Label string
+}
+
 // Network is one IRC server connection (an iroffer "network block").
 type Network struct {
 	Name     string // `network <name> {` label (optional)
@@ -95,6 +102,10 @@ type Config struct {
 	HTTPPort   int
 	HTTPAllow  []string
 	HTTPDeny   []string
+
+	// WebListInfo lists the statistics rendered on the web packlist page
+	// (weblist_info, repeatable).
+	WebListInfo []WebListInfo
 
 	AdminPass string
 	OwnerNick string // owner_nick: answered by the SXDCC OWNER command
@@ -338,4 +349,20 @@ func splitChannelSpec(spec string) (channel, key string, noannounce bool) {
 		}
 	}
 	return channel, key, noannounce
+}
+
+// splitWebListInfo parses a `weblist_info <key> "<label>"` value into its key
+// and label. The label may be double-quoted (e.g. `cap "Max bandwidth"`); the
+// surrounding quotes are stripped.
+func splitWebListInfo(spec string) (key, label string) {
+	i := strings.IndexAny(spec, " \t")
+	if i < 0 {
+		return strings.TrimSpace(spec), ""
+	}
+	key = strings.TrimSpace(spec[:i])
+	label = strings.TrimSpace(spec[i+1:])
+	if len(label) >= 2 && label[0] == '"' && label[len(label)-1] == '"' {
+		label = label[1 : len(label)-1]
+	}
+	return key, label
 }

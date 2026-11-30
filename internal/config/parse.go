@@ -150,6 +150,10 @@ func applyFile(c *Config, path string) error {
 			c.HTTPAllow = fields(value)
 		case "http_deny":
 			c.HTTPDeny = fields(value)
+		case "weblist_info":
+			if key, label := splitWebListInfo(value); key != "" {
+				c.WebListInfo = append(c.WebListInfo, WebListInfo{Key: key, Label: label})
+			}
 		case "adminpass":
 			c.AdminPass = value
 		case "owner_nick":

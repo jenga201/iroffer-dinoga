@@ -90,6 +90,29 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+func TestIndexStats(t *testing.T) {
+	_, pl := testPacks(t)
+	h := web.New(pl, web.Config{
+		Stats: func() []web.StatsRow {
+			return []web.StatsRow{
+				{Label: "Uptime", Value: "2h 5m"},
+				{Label: "Traffic today", Value: "3.0M"},
+			}
+		},
+	})
+
+	rr := do(h, http.MethodGet, "/", "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	body := rr.Body.String()
+	for _, want := range []string{"Uptime", "2h 5m", "Traffic today", "3.0M"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing stats %q", want)
+		}
+	}
+}
+
 func TestJSON(t *testing.T) {
 	_, pl := testPacks(t)
 	h := web.New(pl, web.Config{})

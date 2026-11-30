@@ -145,6 +145,15 @@ func ApplyEnvOverrides(c *Config, environ []string) []string {
 		c.HTTPDeny = splitMulti(v)
 		apply("http_deny", v)
 	}
+	if v, ok := get(env, "weblist_info"); ok {
+		c.WebListInfo = nil
+		for _, spec := range splitMulti(v) {
+			if key, label := splitWebListInfo(spec); key != "" {
+				c.WebListInfo = append(c.WebListInfo, WebListInfo{Key: key, Label: label})
+			}
+		}
+		apply("weblist_info", v)
+	}
 
 	if v, ok := get(env, "adminpass"); ok && v != "" {
 		c.AdminPass = v

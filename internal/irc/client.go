@@ -82,6 +82,15 @@ type Client struct {
 	gets      map[string]int64      // per-pack transfer count (path -> times)
 	totalSent int64                 // aggregate bytes transferred
 
+	// Traffic buckets for weblist_info (daily/weekly/monthly "traffic since"
+	// rows). In-memory only: they reset on restart. Guarded by mu.
+	daySent, weekSent, monthSent int64
+	dayKey, weekKey, monthKey    string
+
+	// startTime is when the Client was constructed; weblist_info "uptime"
+	// reports time.Since(startTime).
+	startTime time.Time
+
 	// unavailable marks packs whose file was missing on the last reconcile; they
 	// stay listed (number preserved) but cannot be sent until the file returns.
 	unavailable map[string]bool
@@ -171,6 +180,7 @@ func New(cfg config.Config, logger *logging.Logger) *Client {
 		autoIgnoreExcl: acl.New(cfg.AutoIgnoreExclude, nil),
 		resume:         map[string]int64{},
 		firstScan:      true,
+		startTime:      time.Now(),
 	}
 	if cfg.OverallMaxSpeed > 0 {
 		c.globalTB = throttle.NewTokenBucket(cfg.OverallMaxSpeed)
@@ -1161,6 +1171,7 @@ func (c *Client) RecordSent(path string, bytes int64) {
 	}
 	c.gets[path]++
 	c.totalSent += bytes
+	c.recordTrafficBucketsLocked(time.Now(), bytes)
 	for i := range c.packlist {
 		if c.packlist[i].Path == path {
 			c.packlist[i].Gets = c.gets[path]
@@ -1172,6 +1183,91 @@ func (c *Client) RecordSent(path string, bytes int64) {
 	c.bwMu.Lock()
 	c.bw = append(c.bw, bwSample{t: time.Now(), n: c.totalSent})
 	c.bwMu.Unlock()
+}
+
+// recordTrafficBucketsLocked rolls the daily/weekly/monthly windows forward as
+// needed (caller holds c.mu) and adds bytes to each.
+func (c *Client) recordTrafficBucketsLocked(now time.Time, bytes int64) {
+	c.refreshTrafficBucketsLocked(now)
+	c.daySent += bytes
+	c.weekSent += bytes
+	c.monthSent += bytes
+}
+
+// refreshTrafficBucketsLocked resets a bucket when its time window has rolled
+// over (caller holds c.mu). Windows are local time: today, the ISO week, and
+// the calendar month.
+func (c *Client) refreshTrafficBucketsLocked(now time.Time) {
+	if dk := now.Format("2006-01-02"); c.dayKey != dk {
+		c.dayKey, c.daySent = dk, 0
+	}
+	y, w := now.ISOWeek()
+	if wk := fmt.Sprintf("%d-W%02d", y, w); c.weekKey != wk {
+		c.weekKey, c.weekSent = wk, 0
+	}
+	if mk := now.Format("2006-01"); c.monthKey != mk {
+		c.monthKey, c.monthSent = mk, 0
+	}
+}
+
+// trafficSince returns bytes sent in the current day/week/month window,
+// refreshing the window first so an idle rollover reports 0.
+func (c *Client) trafficSince(key string) int64 {
+	now := time.Now()
+	c.mu.Lock()
+	c.refreshTrafficBucketsLocked(now)
+	var n int64
+	switch key {
+	case "daily":
+		n = c.daySent
+	case "weekly":
+		n = c.weekSent
+	case "monthly":
+		n = c.monthSent
+	}
+	c.mu.Unlock()
+	return n
+}
+
+// weblistValue resolves one weblist_info key to its display string.
+func (c *Client) weblistValue(key string) string {
+	switch key {
+	case "uptime":
+		return formatUptime(time.Since(c.startTime))
+	case "cap":
+		if c.cfg.OverallMaxSpeed <= 0 {
+			return "unlimited"
+		}
+		return fmt.Sprintf("%d kB/s", c.cfg.OverallMaxSpeed/1024)
+	case "daily":
+		return packs.SizeString(c.trafficSince("daily"))
+	case "weekly":
+		return packs.SizeString(c.trafficSince("weekly"))
+	case "monthly":
+		return packs.SizeString(c.trafficSince("monthly"))
+	default:
+		return ""
+	}
+}
+
+// WebListStats returns the configured weblist_info statistics as label/value
+// rows for the web packlist page.
+func (c *Client) WebListStats() []web.StatsRow {
+	rows := make([]web.StatsRow, 0, len(c.cfg.WebListInfo))
+	for _, w := range c.cfg.WebListInfo {
+		rows = append(rows, web.StatsRow{Label: w.Label, Value: c.weblistValue(w.Key)})
+	}
+	return rows
+}
+
+// formatUptime renders a duration as "Xh Ym" (or "Ym" under an hour).
+func formatUptime(d time.Duration) string {
+	h := int(d.Hours())
+	m := int(d.Minutes()) % 60
+	if h == 0 {
+		return fmt.Sprintf("%dm", m)
+	}
+	return fmt.Sprintf("%dh %dm", h, m)
 }
 
 // currentKBPS returns the recent transfer bandwidth in kB/s (a ~15s window).
@@ -1554,6 +1650,7 @@ func (c *Client) webHandler() http.Handler {
 		Deny:   deny,
 		Header: c.XDCCListHeader,
 		Footer: c.StatsFooter,
+		Stats:  c.WebListStats,
 	})
 	return c.webHandlerCache
 }

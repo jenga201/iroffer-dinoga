@@ -125,3 +125,26 @@ func TestStatsPersistence(t *testing.T) {
 		t.Fatalf("StatsFooter = %q", c.StatsFooter())
 	}
 }
+
+func TestTrafficBucketsAndWebListValues(t *testing.T) {
+	c := New(config.Config{}, nil)
+	if got := c.weblistValue("cap"); got != "unlimited" {
+		t.Fatalf("cap = %q, want unlimited", got)
+	}
+	if got := c.weblistValue("uptime"); got == "" {
+		t.Fatalf("uptime should render a duration, got empty")
+	}
+
+	c.RecordSent("/data/a.bin", 1000)
+	c.RecordSent("/data/b.bin", 500)
+	for _, key := range []string{"daily", "weekly", "monthly"} {
+		if got := c.trafficSince(key); got != 1500 {
+			t.Fatalf("%s = %d, want 1500", key, got)
+		}
+	}
+
+	c2 := New(config.Config{OverallMaxSpeed: 2048}, nil)
+	if got := c2.weblistValue("cap"); got != "2 kB/s" {
+		t.Fatalf("cap = %q, want 2 kB/s", got)
+	}
+}

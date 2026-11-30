@@ -258,6 +258,9 @@ func writeAdminWeb(b *strings.Builder, c Config) {
 		emit(b, "answered by the SXDCC OWNER command", fmt.Sprintf("owner_nick %s", c.OwnerNick))
 	}
 	emit(b, "separate HTTP interface port (0 = disabled); the packlist is also served on the control port as /packlist.txt", fmt.Sprintf("http_port %d", c.HTTPPort))
+	for _, w := range c.WebListInfo {
+		emit(b, "a statistic rendered on the web packlist page (repeatable)", fmt.Sprintf("weblist_info %s \"%s\"", w.Key, w.Label))
+	}
 	b.WriteString("# restrictprivlist yes  deny the private packlist URL\n")
 	b.WriteString(boolLine("restrictprivlist", c.RestrictPrivList))
 	if c.RestrictPrivListMsg != "" {

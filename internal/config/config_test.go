@@ -760,6 +760,41 @@ autoignore_exclude *!SERVICES@EUIRC.NET
 	}
 }
 
+func TestLoadWebListInfo(t *testing.T) {
+	path := writeConfig(t, `
+weblist_info uptime "Uptime"
+weblist_info cap "Max bandwidth"
+weblist_info daily "Traffic today"
+weblist_info weekly "Traffic this week"
+weblist_info monthly "Traffic this month"
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.WebListInfo) != 5 {
+		t.Fatalf("weblist_info = %d entries, want 5", len(c.WebListInfo))
+	}
+	if c.WebListInfo[0].Key != "uptime" || c.WebListInfo[0].Label != "Uptime" {
+		t.Fatalf("entry[0] = %+v", c.WebListInfo[0])
+	}
+	if c.WebListInfo[1].Key != "cap" || c.WebListInfo[1].Label != "Max bandwidth" {
+		t.Fatalf("entry[1] = %+v", c.WebListInfo[1])
+	}
+
+	var sb strings.Builder
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	c2, err := Load(writeConfig(t, sb.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c2.WebListInfo) != 5 || c2.WebListInfo[4].Key != "monthly" || c2.WebListInfo[4].Label != "Traffic this month" {
+		t.Fatalf("roundtrip weblist_info = %+v", c2.WebListInfo)
+	}
+}
+
 func TestLoadCRCVerificationDirectives(t *testing.T) {
 	path := writeConfig(t, `
 auto_crc_check yes
