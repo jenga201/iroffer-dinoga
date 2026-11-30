@@ -77,7 +77,7 @@ type Config struct {
 	PortLimit   int      // last DCC/TLS port (tcprangelimit)
 	ControlPort int      // single shared control port (control_port; 0 = use PortStart)
 	AutoAdd     int      // seconds between FileDir rescans (autoadd_time; 0 = off)
-	PassiveDCC  bool   // reverse/passive DCC (passive_dcc)
+	PassiveDCC  bool     // reverse/passive DCC (passive_dcc)
 
 	ReconnectDelay         int
 	StateFile              string
@@ -129,6 +129,10 @@ type Config struct {
 	// Anti-abuse / access control (hostmasks nick!user@host).
 	XDCCAllow []string
 	XDCCDeny  []string
+
+	// AutoIgnoreExclude lists hostmasks never dropped by flood protection
+	// (autoignore_exclude, repeatable).
+	AutoIgnoreExclude []string
 
 	// Pack scan filters (applied to filedir scans).
 	NoDuplicateFiles bool

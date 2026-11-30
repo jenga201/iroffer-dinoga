@@ -36,7 +36,9 @@ func applyFile(c *Config, path string) error {
 			cur = nil
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(line), "network") && strings.HasSuffix(line, "{") {
+		if strings.HasPrefix(strings.ToLower(line), "network") {
+			// A network block may be "network", "network <name> {", or
+			// dinoex's "network <name>" with the brace on the next line.
 			name := ""
 			if f := strings.Fields(line); len(f) >= 2 && f[1] != "{" {
 				name = f[1]
@@ -176,6 +178,8 @@ func applyFile(c *Config, path string) error {
 			c.XDCCAllow = append(c.XDCCAllow, fields(value)...)
 		case "xdcc_deny":
 			c.XDCCDeny = append(c.XDCCDeny, fields(value)...)
+		case "autoignore_exclude":
+			c.AutoIgnoreExclude = append(c.AutoIgnoreExclude, fields(value)...)
 		case "noduplicatefiles", "no_duplicate_filenames":
 			c.NoDuplicateFiles = yesNo(value, c.NoDuplicateFiles)
 		case "adddir_exclude":

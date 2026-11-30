@@ -163,6 +163,9 @@ func writeAccess(b *strings.Builder, c Config) {
 	for _, d := range c.XDCCDeny {
 		emit(b, "deny-list entry (wins over allow)", fmt.Sprintf("xdcc_deny %s", d))
 	}
+	for _, d := range c.AutoIgnoreExclude {
+		emit(b, "hostmask never dropped by flood protection (repeatable)", fmt.Sprintf("autoignore_exclude %s", d))
+	}
 	b.WriteString("# flood_protection_rate <n>  max XDCC commands per user per window (0 = off)\n")
 	if c.FloodProtectionRate > 0 {
 		emit(b, "max XDCC commands per user per window (0 = off)", fmt.Sprintf("flood_protection_rate %d", c.FloodProtectionRate))

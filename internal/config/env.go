@@ -337,6 +337,10 @@ func ApplyEnvOverrides(c *Config, environ []string) []string {
 		c.AutoIgnoreTime = atoiOr(v, c.AutoIgnoreTime)
 		apply("autoignore_time", v)
 	}
+	if v, ok := get(env, "autoignore_exclude"); ok {
+		c.AutoIgnoreExclude = splitMulti(v)
+		apply("autoignore_exclude", v)
+	}
 
 	applied = append(applied, applyNetworkOverrides(c, env)...)
 	return applied

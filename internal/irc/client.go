@@ -138,6 +138,10 @@ type Client struct {
 
 	uploadACL *acl.Matcher // uploadhost allow-list (empty = allow all)
 
+	// autoIgnoreExcl lists hostmasks never dropped by flood protection
+	// (autoignore_exclude). nil when the list is empty.
+	autoIgnoreExcl *acl.Matcher
+
 	flood *ratelimit.Limiter // nil = flood protection disabled
 
 	netMu sync.Mutex // guards nets
@@ -157,15 +161,16 @@ func New(cfg config.Config, logger *logging.Logger) *Client {
 		MaxIdleQueuedPerPerson: cfg.MaxIdleQueuedPerPerson,
 	})
 	c := &Client{
-		cfg:       cfg,
-		logger:    logger,
-		transfers: map[int]*transfer{},
-		pending:   map[string]*queueItem{},
-		q:         m,
-		acl:       acl.New(cfg.XDCCAllow, cfg.XDCCDeny),
-		uploadACL: acl.New(cfg.UploadAllow, nil),
-		resume:    map[string]int64{},
-		firstScan: true,
+		cfg:            cfg,
+		logger:         logger,
+		transfers:      map[int]*transfer{},
+		pending:        map[string]*queueItem{},
+		q:              m,
+		acl:            acl.New(cfg.XDCCAllow, cfg.XDCCDeny),
+		uploadACL:      acl.New(cfg.UploadAllow, nil),
+		autoIgnoreExcl: acl.New(cfg.AutoIgnoreExclude, nil),
+		resume:         map[string]int64{},
+		firstScan:      true,
 	}
 	if cfg.OverallMaxSpeed > 0 {
 		c.globalTB = throttle.NewTokenBucket(cfg.OverallMaxSpeed)
@@ -498,7 +503,7 @@ func (nc *netConn) handlePrivmsg(sender, args string) {
 		nc.Notice(from, "** You are not authorized to download from this bot **")
 		return
 	}
-	if isXDCCCommand(message) && nc.c.flood != nil && !nc.c.flood.Allow(sender) {
+	if isXDCCCommand(message) && nc.c.flood != nil && !nc.c.isAutoIgnoreExcluded(sender) && !nc.c.flood.Allow(sender) {
 		return
 	}
 	switch xdccVerb(message) {
@@ -573,6 +578,12 @@ func xdccVerb(message string) string {
 func isDownload(message string) bool {
 	lower := strings.ToLower(strings.TrimSpace(message))
 	return strings.HasPrefix(lower, "xdcc send") || strings.HasPrefix(lower, "xdcc batch")
+}
+
+// isAutoIgnoreExcluded reports whether hostmask matches an autoignore_exclude
+// entry, which exempts it from flood protection.
+func (c *Client) isAutoIgnoreExcluded(hostmask string) bool {
+	return c.autoIgnoreExcl != nil && !c.autoIgnoreExcl.Empty() && c.autoIgnoreExcl.Allowed(hostmask)
 }
 
 func nick(sender string) string {

@@ -711,6 +711,55 @@ func TestEnvAutoaddDirs(t *testing.T) {
 	}
 }
 
+func TestLoadDinoexNetworkBlockBraces(t *testing.T) {
+	// dinoex puts the opening brace on its own line below `network <name>`.
+	path := writeConfig(t, `
+network rizon4
+{
+local_vhost 0.0.0.0
+server irc.rizon.net
+channel #nibl
+channel #subsplease -noannounce
+}
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Networks) != 1 {
+		t.Fatalf("networks = %d, want 1", len(c.Networks))
+	}
+	n := c.Networks[0]
+	if n.Name != "rizon4" || n.Server != "irc.rizon.net" || n.Port != 6667 {
+		t.Fatalf("network = %+v", n)
+	}
+	if len(n.Channels) != 2 || n.Channels[0].Name != "#nibl" || !n.Channels[1].NoAnnounce {
+		t.Fatalf("channels = %+v", n.Channels)
+	}
+}
+
+func TestLoadAutoIgnoreExclude(t *testing.T) {
+	path := writeConfig(t, `
+autoignore_exclude *!*@services.otakubox.de
+autoignore_exclude *!*@services.otakubox.at
+autoignore_exclude *!SERVICES@EUIRC.NET
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.AutoIgnoreExclude) != 3 || c.AutoIgnoreExclude[2] != "*!SERVICES@EUIRC.NET" {
+		t.Fatalf("autoignore_exclude = %v", c.AutoIgnoreExclude)
+	}
+	var sb strings.Builder
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sb.String(), "autoignore_exclude *!*@services.otakubox.de") {
+		t.Fatalf("write missing autoignore_exclude:\n%s", sb.String())
+	}
+}
+
 func TestLoadCRCVerificationDirectives(t *testing.T) {
 	path := writeConfig(t, `
 auto_crc_check yes
