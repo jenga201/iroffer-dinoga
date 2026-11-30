@@ -7,6 +7,7 @@ package irc
 import (
 	"log"
 	"path/filepath"
+	"strings"
 
 	"github.com/jenga201/dinoga/internal/packs"
 )
@@ -80,10 +81,19 @@ func dedupByInode(pl []packs.Pack) []packs.Pack {
 // does not change its directory mtime) is detected by auto_crc_check / at send
 // time instead.
 func (c *Client) reconcile() error {
-	log.Printf("scan: reconciling %s ...", c.cfg.FileDir)
-	names, dirTimes, err := packs.WalkCensus(c.cfg.FileDir, c.scanOptions()...)
-	if err != nil {
-		return err
+	dirs := c.cfg.ScanDirs()
+	log.Printf("scan: reconciling %s ...", strings.Join(dirs, ", "))
+	var names []string
+	dirTimes := map[string]int64{}
+	for _, dir := range dirs {
+		n, dt, err := packs.WalkCensus(dir, c.scanOptions(dir)...)
+		if err != nil {
+			return err
+		}
+		names = append(names, n...)
+		for k, v := range dt {
+			dirTimes[k] = v
+		}
 	}
 	present := make(map[string]bool, len(names))
 	for _, n := range names {

@@ -70,12 +70,13 @@ type Config struct {
 	Channel    string
 	ChannelKey string
 
-	DCCIP       string // advertised public IP for DCC/SXDCC (usenatip)
-	FileDir     string // directory scanned into the packlist (filedir)
-	PortStart   int    // first DCC/TLS port (tcprangestart)
-	PortLimit   int    // last DCC/TLS port (tcprangelimit)
-	ControlPort int    // single shared control port (control_port; 0 = use PortStart)
-	AutoAdd     int    // seconds between FileDir rescans (autoadd_time; 0 = off)
+	DCCIP       string   // advertised public IP for DCC/SXDCC (usenatip)
+	FileDir     string   // directory scanned into the packlist (filedir)
+	AutoaddDirs []string // additional directories scanned for new packs (autoadd_dir, repeatable)
+	PortStart   int      // first DCC/TLS port (tcprangestart)
+	PortLimit   int      // last DCC/TLS port (tcprangelimit)
+	ControlPort int      // single shared control port (control_port; 0 = use PortStart)
+	AutoAdd     int      // seconds between FileDir rescans (autoadd_time; 0 = off)
 	PassiveDCC  bool   // reverse/passive DCC (passive_dcc)
 
 	ReconnectDelay         int
@@ -272,6 +273,33 @@ func ensureNetworks(c Config) Config {
 	pc := n.PrimaryChannel()
 	c.Channel, c.ChannelKey = pc.Name, pc.Key
 	return c
+}
+
+// ScanDirs returns the deduplicated set of directories the bot scans for the
+// packlist: filedir first, then every autoadd_dir entry not already listed.
+// It falls back to /data when nothing is configured.
+func (c Config) ScanDirs() []string {
+	seen := map[string]struct{}{}
+	var dirs []string
+	add := func(d string) {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			return
+		}
+		if _, ok := seen[d]; ok {
+			return
+		}
+		seen[d] = struct{}{}
+		dirs = append(dirs, d)
+	}
+	add(c.FileDir)
+	for _, d := range c.AutoaddDirs {
+		add(d)
+	}
+	if len(dirs) == 0 {
+		return []string{"/data"}
+	}
+	return dirs
 }
 
 func splitServerSpec(spec, defHost string, defPort int) (string, int) {

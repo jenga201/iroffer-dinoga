@@ -90,8 +90,10 @@ func applyFile(c *Config, path string) error {
 		// Directives that were formerly env-only now live in the file.
 		case "usenatip":
 			c.DCCIP = value
-		case "filedir", "autoadd_dir":
+		case "filedir":
 			c.FileDir = value
+		case "autoadd_dir":
+			c.AutoaddDirs = append(c.AutoaddDirs, value)
 		case "autoadd_time":
 			c.AutoAdd = atoiOr(value, c.AutoAdd)
 		case "tcprangestart":

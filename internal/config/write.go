@@ -97,6 +97,9 @@ func writeNetworks(b *strings.Builder, c Config) {
 func writeFilesScan(b *strings.Builder, c Config) {
 	section(b, "files served (XDCC/DCC/SXDCC)")
 	emit(b, "directory scanned into the packlist", fmt.Sprintf("filedir %s", orDefault(c.FileDir, "/data")))
+	for _, d := range c.AutoaddDirs {
+		emit(b, "additional directory scanned for new packs (repeatable)", fmt.Sprintf("autoadd_dir %s", d))
+	}
 	emit(b, "rescan interval in seconds (0 = off)", fmt.Sprintf("autoadd_time %d", c.AutoAdd))
 	emit(b, "max concurrent transfers", fmt.Sprintf("slotsmax %d", c.SlotsMax))
 	emit(b, "max queued transfers", fmt.Sprintf("queuesize %d", c.QueueSize))

@@ -33,12 +33,13 @@ func ApplyEnvOverrides(c *Config, environ []string) []string {
 		apply("usenatip", v)
 	}
 	if v, ok := get(env, "filedir"); ok && v != "" {
-		// filedir is a single directory in dinoga; take the first entry.
+		// filedir is a single directory; take the first entry only.
 		c.FileDir = firstMulti(v)
 		apply("filedir", v)
-	} else if v, ok := get(env, "autoadd_dir"); ok && v != "" {
-		// legacy alias for filedir.
-		c.FileDir = firstMulti(v)
+	}
+	if v, ok := get(env, "autoadd_dir"); ok && v != "" {
+		// autoadd_dir is a repeatable list of directories to scan.
+		c.AutoaddDirs = splitMulti(v)
 		apply("autoadd_dir", v)
 	}
 	if v, ok := get(env, "autoadd_time"); ok && v != "" {

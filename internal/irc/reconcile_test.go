@@ -184,3 +184,23 @@ func TestReconcileDetectsReplacement(t *testing.T) {
 		t.Fatalf("size = %d, want %d (replacement not detected)", pl[0].Size, len(content))
 	}
 }
+
+func TestScanMultipleDirs(t *testing.T) {
+	a := t.TempDir()
+	b := t.TempDir()
+	writeReconFile(t, a, "a.bin", "a")
+	writeReconFile(t, b, "b.bin", "b")
+
+	c := New(config.Config{FileDir: a, AutoaddDirs: []string{b}}, nil)
+	if err := c.scan(); err != nil {
+		t.Fatal(err)
+	}
+	pl := c.Packlist()
+	names := map[string]bool{}
+	for _, p := range pl {
+		names[p.Name] = true
+	}
+	if !names["a.bin"] || !names["b.bin"] {
+		t.Fatalf("packlist should include files from filedir and autoadd_dir: %v", names)
+	}
+}

@@ -221,12 +221,12 @@ func (c *Client) startupReconcile(ctx context.Context) {
 	start := time.Now()
 	if c.hasAuthoritativeList() {
 		if err := c.reconcile(); err != nil {
-			log.Printf("startup reconcile of %s: %v", c.cfg.FileDir, err)
+			log.Printf("startup reconcile of %s: %v", strings.Join(c.cfg.ScanDirs(), ", "), err)
 		}
 	} else if err := c.scan(); err != nil {
-		log.Printf("initial scan of %s: %v", c.cfg.FileDir, err)
+		log.Printf("initial scan of %s: %v", strings.Join(c.cfg.ScanDirs(), ", "), err)
 	}
-	log.Printf("scan: %s reconciled in %v (%d packs)", c.cfg.FileDir, time.Since(start), len(c.Packlist()))
+	log.Printf("scan: %s reconciled in %v (%d packs)", strings.Join(c.cfg.ScanDirs(), ", "), time.Since(start), len(c.Packlist()))
 
 	if c.cfg.AutoAdd > 0 {
 		c.rescanLoop(ctx, time.Duration(c.cfg.AutoAdd)*time.Second)
@@ -844,19 +844,24 @@ func (nc *netConn) Checksums() (bool, bool) {
 // --- shared state ---
 
 func (c *Client) scan() error {
-	log.Printf("scan: indexing %s ...", c.cfg.FileDir)
-	pl, err := packs.Scan(c.cfg.FileDir, c.scanOptions()...)
-	if err != nil {
-		return err
+	dirs := c.cfg.ScanDirs()
+	log.Printf("scan: indexing %s ...", strings.Join(dirs, ", "))
+	var all []packs.Pack
+	for _, dir := range dirs {
+		pl, err := packs.Scan(dir, c.scanOptions(dir)...)
+		if err != nil {
+			return err
+		}
+		all = append(all, pl...)
 	}
 	c.mu.Lock()
 	prev := c.packlist
-	merged := c.mergeLocked(pl)
+	merged := c.mergeLocked(all)
 	c.packlist = merged
 	first := c.firstScan
 	c.firstScan = false
 	c.mu.Unlock()
-	log.Printf("packlist: %d pack(s) from %s", len(merged), c.cfg.FileDir)
+	log.Printf("packlist: %d pack(s) from %s", len(merged), strings.Join(dirs, ", "))
 	if !first && c.cfg.AutoAddAnn {
 		c.announceNew(prev, merged)
 	}
@@ -869,8 +874,8 @@ func (c *Client) scan() error {
 // scanOptions builds the packs.Scan option list from the configured filters
 // (adddir_exclude/match, adddir_min_size, nat_sort). Sub-directories are always
 // scanned. Duplicate removal happens after merging (mergeLocked/reconcile).
-func (c *Client) scanOptions() []packs.Option {
-	opts := []packs.Option{packs.WithRecurse(), packs.WithProgress(c.logScanProgress())}
+func (c *Client) scanOptions(dir string) []packs.Option {
+	opts := []packs.Option{packs.WithRecurse(), packs.WithProgress(c.logScanProgress(dir))}
 	if c.cfg.NaturalSort {
 		opts = append(opts, packs.WithNaturalSort())
 	}
@@ -888,8 +893,8 @@ func (c *Client) scanOptions() []packs.Option {
 
 // logScanProgress returns a throttled progress callback that logs the running
 // directory/file count during a walk, at most once per 5 seconds, so a long
-// scan of /data gives feedback instead of appearing to hang.
-func (c *Client) logScanProgress() func(dirs, files int) {
+// scan of the data dirs gives feedback instead of appearing to hang.
+func (c *Client) logScanProgress(dir string) func(dirs, files int) {
 	var last time.Time
 	return func(dirs, files int) {
 		now := time.Now()
@@ -897,7 +902,7 @@ func (c *Client) logScanProgress() func(dirs, files int) {
 			return
 		}
 		last = now
-		log.Printf("scan: %s ... %d dirs, %d files", c.cfg.FileDir, dirs, files)
+		log.Printf("scan: %s ... %d dirs, %d files", dir, dirs, files)
 	}
 }
 

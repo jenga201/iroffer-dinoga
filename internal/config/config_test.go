@@ -665,6 +665,52 @@ func TestControlPortWriteOmitsDefault(t *testing.T) {
 	}
 }
 
+func TestLoadAutoaddDirs(t *testing.T) {
+	path := writeConfig(t, `
+filedir /data
+autoadd_dir /data
+autoadd_dir /movies
+`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.FileDir != "/data" {
+		t.Fatalf("filedir = %q", c.FileDir)
+	}
+	if len(c.AutoaddDirs) != 2 || c.AutoaddDirs[0] != "/data" || c.AutoaddDirs[1] != "/movies" {
+		t.Fatalf("autoadd_dirs = %v", c.AutoaddDirs)
+	}
+	// filedir and the first autoadd_dir overlap; ScanDirs must dedup.
+	dirs := c.ScanDirs()
+	if len(dirs) != 2 || dirs[0] != "/data" || dirs[1] != "/movies" {
+		t.Fatalf("scan dirs = %v (want [data movies])", dirs)
+	}
+
+	var sb strings.Builder
+	if err := Write(&sb, c); err != nil {
+		t.Fatal(err)
+	}
+	c2, err := Load(writeConfig(t, sb.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c2.AutoaddDirs) != 2 || c2.AutoaddDirs[1] != "/movies" {
+		t.Fatalf("roundtrip autoadd_dirs = %v", c2.AutoaddDirs)
+	}
+}
+
+func TestEnvAutoaddDirs(t *testing.T) {
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ApplyEnvOverrides(&c, []string{"IROFFER_AUTOADD_DIR=/data;;/movies"})
+	if len(c.AutoaddDirs) != 2 || c.AutoaddDirs[0] != "/data" || c.AutoaddDirs[1] != "/movies" {
+		t.Fatalf("env autoadd_dirs = %v", c.AutoaddDirs)
+	}
+}
+
 func TestLoadCRCVerificationDirectives(t *testing.T) {
 	path := writeConfig(t, `
 auto_crc_check yes
