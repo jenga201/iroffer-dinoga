@@ -5,11 +5,11 @@ group: IRC
 status: active
 stack: [go-1.25, stdlib-only, docker, wireguard]
 hosts: [dinoga]
-docs: [.github/instructions/DINOGA.md, IRC/iroffer-dinoga/README.md, IRC/iroffer-dinoga/REWRITE-PLAN.md, IRC/iroffer-dinoga/IMPLEMENTATION-SUMMARY.md]
+docs: [Notes/KnowledgeBackup/DINOGA.md, IRC/iroffer-dinoga/README.md, IRC/iroffer-dinoga/REWRITE-PLAN.md, IRC/iroffer-dinoga/IMPLEMENTATION-SUMMARY.md]
 related: [irc/dcc-protocol, irc/irc-test-client, irc/zoitechat, nibl/niblirc]
 keywords: [xdcc, sxdcc, sdcc, dcc, iroffer, packlist, statefile, crc32, resume]
 revision: 0f7bd177b1bf9d8fe3a90e5a683290b49dd358c4
-reviewed: 2026-11-30
+reviewed: 2026-12-13
 ---
 
 "Dinoga" XDCC bot: a Go rewrite of iroffer-dinoex (same DCC/XDCC wire protocol
@@ -23,5 +23,6 @@ dumps); SXDCC pinning uses a public-key hash; it auto-imports a drop-in
 iroffer binary statefile. Upstream C lives in the `original-dinoex/` submodule
 (A/B via `compat/original/`). Tested on the remote `dinoga` host (RAM/disk
 constrained) with `irc-test-client`; may serve network mounts at
-millions-of-files scale. Workflow: `.github/instructions/DINOGA.md`; living
+millions-of-files scale. Workflow: `knowledge_get('dinoga')` (snapshot:
+`Notes/KnowledgeBackup/DINOGA.md`); living
 docs must be updated in the same change as code.
