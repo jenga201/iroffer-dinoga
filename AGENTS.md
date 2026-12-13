@@ -5,7 +5,7 @@ group: IRC
 status: active
 stack: [go-1.25, stdlib-only, docker, wireguard]
 hosts: [dinoga]
-docs: [Notes/KnowledgeBackup/DINOGA.md, IRC/iroffer-dinoga/README.md, IRC/iroffer-dinoga/REWRITE-PLAN.md, IRC/iroffer-dinoga/IMPLEMENTATION-SUMMARY.md]
+docs: [Notes/KnowledgeBackup/DINOGA.md, Notes/KnowledgeBackup/IRC/iroffer-dinoga/README.md, Notes/KnowledgeBackup/IRC/iroffer-dinoga/docs/REWRITE-PLAN.md, Notes/KnowledgeBackup/IRC/iroffer-dinoga/docs/IMPLEMENTATION-SUMMARY.md]
 related: [irc/dcc-protocol, irc/irc-test-client, irc/zoitechat, nibl/niblirc]
 keywords: [xdcc, sxdcc, sdcc, dcc, iroffer, packlist, statefile, crc32, resume]
 revision: 0f7bd177b1bf9d8fe3a90e5a683290b49dd358c4
