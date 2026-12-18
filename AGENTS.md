@@ -8,8 +8,8 @@ hosts: [dinoga]
 docs: [Notes/KnowledgeBackup/DINOGA.md, Notes/KnowledgeBackup/IRC/iroffer-dinoga/README.md, Notes/KnowledgeBackup/IRC/iroffer-dinoga/docs/REWRITE-PLAN.md, Notes/KnowledgeBackup/IRC/iroffer-dinoga/docs/IMPLEMENTATION-SUMMARY.md]
 related: [irc/dcc-protocol, irc/irc-test-client, irc/zoitechat, nibl/niblirc]
 keywords: [xdcc, sxdcc, sdcc, dcc, iroffer, packlist, statefile, crc32, resume]
-revision: 0f7bd177b1bf9d8fe3a90e5a683290b49dd358c4
-reviewed: 2026-12-13
+revision: c6bac9fbd312d49f169e5ca89e87bf8ef27e15e0
+reviewed: 2026-12-14
 ---
 
 "Dinoga" XDCC bot: a Go rewrite of iroffer-dinoex (same DCC/XDCC wire protocol
