@@ -5,7 +5,7 @@ group: IRC
 status: active
 stack: [go-1.25, stdlib-only, docker, wireguard]
 hosts: [dinoga]
-docs: [Notes/KnowledgeBackup/DINOGA.md, Notes/KnowledgeBackup/IRC/iroffer-dinoga/README.md, Notes/KnowledgeBackup/IRC/iroffer-dinoga/docs/REWRITE-PLAN.md, Notes/KnowledgeBackup/IRC/iroffer-dinoga/docs/IMPLEMENTATION-SUMMARY.md]
+docs: [dinoga, irc/iroffer-dinoga/readme, irc/iroffer-dinoga/docs/rewrite-plan, irc/iroffer-dinoga/docs/implementation-summary]
 related: [irc/dcc-protocol, irc/irc-test-client, irc/zoitechat, nibl/niblirc]
 keywords: [xdcc, sxdcc, sdcc, dcc, iroffer, packlist, statefile, crc32, resume]
 revision: c6bac9fbd312d49f169e5ca89e87bf8ef27e15e0
@@ -24,5 +24,5 @@ iroffer binary statefile. Upstream C lives in the `original-dinoex/` submodule
 (A/B via `compat/original/`). Tested on the remote `dinoga` host (RAM/disk
 constrained) with `irc-test-client`; may serve network mounts at
 millions-of-files scale. Workflow: `knowledge_get('dinoga')` (snapshot:
-`Notes/KnowledgeBackup/DINOGA.md`); living
+`dinoga.md`); living
 docs must be updated in the same change as code.
