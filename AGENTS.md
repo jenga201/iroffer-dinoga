@@ -5,7 +5,7 @@ group: IRC
 status: active
 stack: [go-1.25, stdlib-only, docker, wireguard]
 hosts: [dinoga]
-docs: [dinoga, irc/iroffer-dinoga/readme, irc/iroffer-dinoga/docs/rewrite-plan, irc/iroffer-dinoga/docs/implementation-summary]
+docs: [dinoga, irc/iroffer-dinoga/readme, Plans/DINOGA-REWRITE/plan.md, irc/iroffer-dinoga/docs/implementation-summary]
 related: [irc/dcc-protocol, irc/irc-test-client, irc/zoitechat, nibl/niblirc]
 keywords: [xdcc, sxdcc, sdcc, dcc, iroffer, packlist, statefile, crc32, resume]
 revision: c6bac9fbd312d49f169e5ca89e87bf8ef27e15e0
@@ -23,6 +23,5 @@ dumps); SXDCC pinning uses a public-key hash; it auto-imports a drop-in
 iroffer binary statefile. Upstream C lives in the `original-dinoex/` submodule
 (A/B via `compat/original/`). Tested on the remote `dinoga` host (RAM/disk
 constrained) with `irc-test-client`; may serve network mounts at
-millions-of-files scale. Workflow: `knowledge_get('dinoga')` (snapshot:
-`dinoga.md`); living
+millions-of-files scale. Workflow: `knowledge_get('dinoga')`; living
 docs must be updated in the same change as code.
