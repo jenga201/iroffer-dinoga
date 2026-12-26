@@ -8,7 +8,7 @@ hosts: [dinoga]
 docs: [dinoga, irc/iroffer-dinoga/readme, Plans/DINOGA-REWRITE/plan.md, irc/iroffer-dinoga/docs/implementation-summary]
 related: [irc/dcc-protocol, irc/irc-test-client, irc/zoitechat, nibl/niblirc]
 keywords: [xdcc, sxdcc, sdcc, dcc, iroffer, packlist, statefile, crc32, resume]
-revision: 7821c4715f8f7445f83241ebffcad503ae533513
+revision: 63ac16d15efb96227060ff3d93d45e2bffcbb59e
 reviewed: 2026-12-25
 ---
 
