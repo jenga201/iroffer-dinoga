@@ -25,5 +25,4 @@ Notes:
 - The image needs a pseudo-TTY (`-t`); iroffer runs in foreground mode.
 - Keep the published port range tiny (1-2 ports): each published port spawns a
   docker-proxy process, and a wide range OOMs small hosts.
-- See `../../.env.example` for the supported variables and
-  `../../docs/REWRITE-PLAN.md` for the overall plan.
+- See `../../.env.example` for the supported variables.

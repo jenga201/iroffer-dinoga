@@ -1,5 +1,5 @@
 // Package logging implements the bot's operational logging. It mirrors the
-// iroffer-dinoex "Logging / stats" feature (docs/REWRITE-PLAN.md #15): a main
+// iroffer-dinoex "Logging / stats" feature: a main
 // log file with schedule-based rotation and expiry, optional message/notice
 // transcript logs, and periodic statistics, every line prefixed with the
 // upstream "** YYYY-MM-DD-HH:MM:SS: <text>" timestamp.

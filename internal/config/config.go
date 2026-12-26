@@ -128,7 +128,7 @@ type Config struct {
 	// UploadMaxSize caps incoming DCC SEND uploads (bytes; 0 = unlimited).
 	UploadMaxSize int64
 
-	// Logging / stats (see docs/REWRITE-PLAN.md #15).
+	// Logging / stats.
 	LogRotate       string // logrotate: never/daily/weekly/monthly/<N> hours
 	ExpireLogFiles  int    // expire_logfiles: days to retain rotated logs (0 = keep)
 	LogMessages     bool   // log incoming PRIVMSG lines

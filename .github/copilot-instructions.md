@@ -15,7 +15,6 @@ model replacing the single-threaded C event loop.
 
 - `cmd/dinoga/main.go`, `internal/{config,irc,xdcc,dcc,packs}`
 - `compat/original/` — original C build kept for A/B comparison
-- `docs/REWRITE-PLAN.md` — feature map and migration phases
 
 ## Rules
 
